@@ -66,6 +66,7 @@ All demo accounts use `CampusDemo123!`:
 | Client | `client@student.bahria.edu.pk` |
 | Freelancer | `freelancer@student.bahria.edu.pk` |
 | Admin | `admin@student.bahria.edu.pk` |
+| Company | `company@example.com` |
 
 Public registration supports student Client/Freelancer and Company accounts. Admin accounts must
 be created by an administrator or through the trusted seed process.

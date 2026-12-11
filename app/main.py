@@ -62,7 +62,11 @@ def money(amount):
 def main(page: ft.Page):
     api = ApiClient()
     photo_picker = ft.FilePicker()
+    attachment_picker = ft.FilePicker()
+    resume_picker = ft.FilePicker()
     page.services.append(photo_picker)
+    page.services.append(attachment_picker)
+    page.services.append(resume_picker)
     state = {
         "user": None, "profile": None, "section": "Dashboard", "search": "",
         "notifications": [], "notification_error": None,
@@ -265,6 +269,7 @@ def main(page: ft.Page):
                         "CLIENT": "client@student.bahria.edu.pk",
                         "FREELANCER": "freelancer@student.bahria.edu.pk",
                         "ADMIN": "admin@student.bahria.edu.pk",
+                        "COMPANY": "company@example.com",
                     }[demo_role]
                     secret = "CampusDemo123!"
                 if register:
@@ -300,14 +305,21 @@ def main(page: ft.Page):
                 banner.value = str(exc)
                 page.update()
 
-        demo_buttons = ft.Row([
-            ft.OutlinedButton(label, icon=icon, on_click=lambda _, r=role: login(demo_role=r))
-            for role, label, icon in (
-                ("CLIENT", "Client", ft.Icons.WORK_OUTLINE),
-                ("FREELANCER", "Freelancer", ft.Icons.PERSON_SEARCH_OUTLINED),
-                ("ADMIN", "Admin", ft.Icons.SHIELD_OUTLINED),
-            )
-        ], wrap=True, spacing=8, run_spacing=8)
+        demo_accounts = (
+            ("CLIENT", "Client", ft.Icons.WORK_OUTLINE),
+            ("COMPANY", "Company", ft.Icons.BUSINESS_OUTLINED),
+            ("FREELANCER", "Freelancer", ft.Icons.PERSON_SEARCH_OUTLINED),
+            ("ADMIN", "Admin", ft.Icons.SHIELD_OUTLINED),
+        )
+        demo_buttons = ft.Column([
+            ft.Row([
+                ft.OutlinedButton(
+                    label, icon=icon, on_click=lambda _, r=role: login(demo_role=r),
+                )
+                for role, label, icon in demo_accounts[start:start + 2]
+            ], spacing=8)
+            for start in (0, 2)
+        ], spacing=8)
         auth_fields = ([company_name, company_type, name, email, contact_phone, website,
                         address, company_description, password, confirm]
                        if register and company else
@@ -318,16 +330,27 @@ def main(page: ft.Page):
             content=ft.Row([
                 ft.Container(
                     content=ft.Column([
-                        ft.Icon(ft.Icons.SCHOOL_ROUNDED, size=35, color=ft.Colors.WHITE),
+                        ft.Container(
+                            ft.Image(src="/job-connects-logo.svg", width=68, height=68,
+                                     fit=ft.BoxFit.CONTAIN),
+                            width=88, height=88, alignment=ft.Alignment.CENTER,
+                            bgcolor="#101F34", border=ft.Border.all(1, "#335B87"),
+                            border_radius=24,
+                            shadow=ft.BoxShadow(
+                                blur_radius=30, color="#4D8DFF50",
+                                offset=ft.Offset(0, 0),
+                            ),
+                        ),
                         ft.Text("Job Connects", size=31, weight=ft.FontWeight.BOLD,
-                                color=ft.Colors.WHITE),
+                                color=ft.Colors.WHITE, text_align=ft.TextAlign.CENTER),
                         ft.Container(width=28, height=2, bgcolor=ORANGE, border_radius=2),
                         ft.Text("Skills of your campus, one tap away.", size=15,
-                                color="#D5E4F8"),
+                                color="#D5E4F8", text_align=ft.TextAlign.CENTER),
                         ft.Container(height=18),
                         ft.Text("Discover student talent. Build real experience.",
-                                size=13, color="#9DB4D2"),
-                    ], alignment=ft.MainAxisAlignment.CENTER, spacing=12),
+                                size=13, color="#9DB4D2", text_align=ft.TextAlign.CENTER),
+                    ], alignment=ft.MainAxisAlignment.CENTER,
+                       horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=12),
                     expand=1, padding=48,
                     gradient=ft.LinearGradient(
                         begin=ft.Alignment.TOP_LEFT, end=ft.Alignment.BOTTOM_RIGHT,
@@ -399,10 +422,11 @@ def main(page: ft.Page):
                         demo_buttons if not register else ft.Container(),
                         ft.Text("Payments are simulated. No real money is transferred.",
                                 size=11, color=MUTED),
-                    ], spacing=14, alignment=ft.MainAxisAlignment.CENTER,
+                    ], spacing=10, alignment=ft.MainAxisAlignment.CENTER,
                        horizontal_alignment=ft.CrossAxisAlignment.START,
                        scroll=ft.ScrollMode.AUTO, expand=True),
-                    width=470, padding=48,
+                    width=470,
+                    padding=ft.Padding.symmetric(horizontal=32, vertical=24),
                 ),
             ], spacing=0, expand=True),
             expand=True, bgcolor=BACKGROUND,
@@ -529,10 +553,12 @@ def main(page: ft.Page):
                             "Post a campus job",
                             [("title", "Job title", ""), ("description", "Describe the work", ""),
                              ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30")],
+                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
+                             ("keywords", "Keywords (comma separated)", "")],
                             "Publish job", lambda values: fetch("jobs", "POST", {
                                 **values, "budget": float(values["budget"]),
                                 "requiredSkillIds": [],
+                                "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
                             }),
                         )) if is_client else (lambda _: navigate("Jobs")),
                         style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE),
@@ -563,6 +589,8 @@ def main(page: ft.Page):
             skill_map = {skill["id"]: skill["name"] for skill in fetch("skills")}
         tags = [pill(skill_map.get(identity, "Skill"), "#CBD5E1", SURFACE_RAISED)
                 for identity in job.get("requiredSkillIds", [])[:4]]
+        tags += [pill(keyword, "#CBD5E1", SURFACE_RAISED)
+                 for keyword in job.get("keywords", [])[:4]]
         metadata = ft.Row([
             ft.Icon(ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED, size=15, color=MUTED),
             ft.Text(money(job.get("budget")), size=12, color=INK, weight=ft.FontWeight.W_600),
@@ -606,18 +634,75 @@ def main(page: ft.Page):
         ], spacing=13), padding=18)
 
     def proposal_form(job):
-        open_form(
-            "Send your proposal",
-            [("coverLetter", "Cover letter", ""),
-             ("bidAmount", "Your bid (PKR)", ""),
-             ("deliveryDays", "Delivery time in days", "5")],
-            "Send proposal",
-            lambda values: fetch("proposals", "POST", {
-                "jobId": job["id"], "coverLetter": values["coverLetter"],
-                "bidAmount": float(values["bidAmount"]),
-                "deliveryDays": int(values["deliveryDays"]),
-            }),
+        cover = themed_field(label="Cover letter", multiline=True, min_lines=4)
+        bid = themed_field(label="Your bid (PKR)")
+        days = themed_field(label="Delivery time in days", value="5")
+        resume_state = {"file": None}
+        resume_label = ft.Text("No resume attached", size=12, color=MUTED)
+
+        async def choose_resume(_):
+            try:
+                files = await resume_picker.pick_files(
+                    dialog_title="Attach resume",
+                    file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=["pdf", "docx"],
+                    allow_multiple=False,
+                    with_data=True,
+                )
+                if not files:
+                    return
+                selected = files[0]
+                if selected.size > 5 * 1024 * 1024:
+                    raise RuntimeError("Choose a resume smaller than 5 MB.")
+                if not selected.bytes:
+                    raise RuntimeError("The selected resume could not be read.")
+                mime = ("application/pdf" if selected.name.lower().endswith(".pdf")
+                        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                resume_state["file"] = {
+                    "name": selected.name,
+                    "mimeType": mime,
+                    "dataUrl": "data:" + mime + ";base64," +
+                               base64.b64encode(selected.bytes).decode("ascii"),
+                }
+                resume_label.value = selected.name
+                resume_label.update()
+            except Exception as exc:
+                show_error(exc)
+
+        def send(_):
+            try:
+                payload = {
+                    "jobId": job["id"], "coverLetter": cover.value,
+                    "bidAmount": float(bid.value), "deliveryDays": int(days.value),
+                }
+                if resume_state["file"]:
+                    payload["resume"] = resume_state["file"]
+                fetch("proposals", "POST", payload)
+                page.pop_dialog()
+                render()
+                notify("Proposal sent.")
+            except Exception as exc:
+                show_error(exc)
+
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Send your proposal"),
+            content=ft.Container(ft.Column([
+                cover, bid, days,
+                ft.Row([
+                    ft.OutlinedButton("Attach resume", icon=ft.Icons.UPLOAD_FILE,
+                                      on_click=choose_resume),
+                    resume_label,
+                ], spacing=10),
+            ], spacing=12, tight=True), width=dialog_width(480)),
+            actions=[
+                ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
+                ft.FilledButton("Send proposal", on_click=send,
+                                style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE)),
+            ],
+            shape=ft.RoundedRectangleBorder(radius=18),
         )
+        page.show_dialog(dialog)
 
     def show_proposals(job):
         try:
@@ -642,6 +727,15 @@ def main(page: ft.Page):
                         pill(item["status"].title()),
                     ]),
                     ft.Text(item.get("coverLetter", ""), size=13, color="#C4CFDF"),
+                    ft.Container(
+                        ft.Row([
+                            ft.Icon(ft.Icons.ATTACH_FILE, size=14, color=BLUE),
+                            ft.Text((item.get("resume") or {}).get("name", "Resume attached"),
+                                    size=12, color=BLUE_LIGHT),
+                        ]),
+                        visible=bool(item.get("resume")),
+                        padding=8, bgcolor=BLUE_TINT, border_radius=8,
+                    ),
                     ft.Row(actions),
                 ], spacing=10), padding=14))
             dialog = ft.AlertDialog(
@@ -685,7 +779,7 @@ def main(page: ft.Page):
 
     def jobs_page(recommended=False):
         user = state["user"]
-        client_mode = user["role"] == "CLIENT"
+        client_mode = user["role"] in ("CLIENT", "COMPANY")
         matching_fallback = False
         if client_mode:
             jobs = fetch("jobs/mine")
@@ -709,6 +803,7 @@ def main(page: ft.Page):
         rows = [item for item in rows if query in " ".join([
             item["job"].get("title", ""), item["job"].get("description", ""),
             item["job"].get("category", ""),
+            *(item["job"].get("keywords", [])),
             *(skill_map.get(identity, "") for identity in item["job"].get("requiredSkillIds", [])),
         ]).casefold()]
         cards = [job_card(item["job"], item.get("score"), client_mode, skill_map) for item in rows]
@@ -721,10 +816,12 @@ def main(page: ft.Page):
                                         "Post a campus job",
                                         [("title", "Job title", ""), ("description", "Describe the work", ""),
                                          ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                                         ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30")],
+                                         ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
+                                         ("keywords", "Keywords (comma separated)", "")],
                                         "Publish job", lambda values: fetch("jobs", "POST", {
                                             **values, "budget": float(values["budget"]),
                                             "requiredSkillIds": [],
+                                            "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
                                         }),
                                     )) if client_mode else None),
             ft.Container(
@@ -892,6 +989,27 @@ def main(page: ft.Page):
                          "#0E2A24" if contract["status"] == "COMPLETED" else ORANGE_TINT),
                 ]),
                 ft.Row([
+                    ft.Column([
+                        ft.Icon(
+                            ft.Icons.CHECK_CIRCLE if step["status"] == "COMPLETE"
+                            else ft.Icons.CANCEL if step["status"] == "CANCELLED"
+                            else ft.Icons.RADIO_BUTTON_CHECKED if step["status"] == "ACTIVE"
+                            else ft.Icons.RADIO_BUTTON_UNCHECKED,
+                            size=16,
+                            color="#55D6A4" if step["status"] == "COMPLETE"
+                            else "#DC2626" if step["status"] == "CANCELLED"
+                            else BLUE if step["status"] == "ACTIVE" else MUTED,
+                        ),
+                        ft.Text(step["label"], size=10, color=INK),
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=5, expand=True)
+                    for step in (contract.get("workflow") or [
+                        {"label": "Contract started", "status": "ACTIVE"},
+                        {"label": "Work submitted", "status": "PENDING"},
+                        {"label": "Client review", "status": "PENDING"},
+                        {"label": "Payment", "status": "PENDING"},
+                    ])
+                ], spacing=4),
+                ft.Row([
                     ft.Icon(ft.Icons.PAYMENTS_OUTLINED, size=15, color=MUTED),
                     ft.Text(f"Simulated payment · {payment.get('status', 'HELD')}", color=MUTED, size=11),
                 ]),
@@ -960,6 +1078,65 @@ def main(page: ft.Page):
 
     def profile_page():
         profile = fetch("profiles/me")
+        user = state["user"]
+        name_field = themed_field(label="Full name", value=profile.get("fullName", ""))
+        department_field = themed_field(
+            label="Company type" if user["role"] == "COMPANY" else "Department",
+            value=(profile.get("companyType") if user["role"] == "COMPANY"
+                   else profile.get("department", "")),
+        )
+        semester_field = themed_field(
+            label="Semester",
+            value=profile.get("semester", ""),
+            visible=user["role"] in ("CLIENT", "FREELANCER"),
+        )
+        title_field = themed_field(
+            label="Professional title",
+            value=profile.get("title", ""),
+            visible=user["role"] == "FREELANCER",
+        )
+        location_field = themed_field(
+            label="Location",
+            value=profile.get("location", ""),
+        )
+        bio_field = themed_field(
+            label="About / company description",
+            value=(profile.get("companyDescription") if user["role"] == "COMPANY"
+                   else profile.get("bio", "")),
+            multiline=True, min_lines=3,
+        )
+        starting_rate_field = themed_field(
+            label="Starting rate (PKR)",
+            value=str(profile.get("startingRate", 0)),
+            visible=user["role"] == "FREELANCER",
+        )
+        experience_field = themed_field(
+            label="Experience",
+            value=profile.get("experience", ""),
+            multiline=True, min_lines=3,
+            visible=user["role"] == "FREELANCER",
+        )
+        education_field = themed_field(
+            label="Education",
+            value=profile.get("education", ""),
+            multiline=True, min_lines=2,
+            visible=user["role"] == "FREELANCER",
+        )
+        linkedin_field = themed_field(
+            label="LinkedIn profile",
+            value=profile.get("linkedin", ""),
+            visible=user["role"] == "FREELANCER",
+        )
+        website_field = themed_field(
+            label="Website",
+            value=(profile.get("website") or profile.get("companyWebsite", "")),
+            visible=user["role"] in ("COMPANY", "FREELANCER"),
+        )
+        profile_fields = [
+            name_field, department_field, semester_field, title_field, location_field,
+            bio_field, starting_rate_field, experience_field, education_field,
+            linkedin_field, website_field,
+        ]
         content = [
             heading("Your profile", "Show campus clients what you can bring to a project."),
             card(ft.Column([
@@ -972,13 +1149,9 @@ def main(page: ft.Page):
                     ft.OutlinedButton("Upload photo", icon=ft.Icons.PHOTO_CAMERA_OUTLINED,
                                       on_click=choose_profile_photo),
                 ], spacing=14),
-                themed_field(label="Full name", value=profile.get("fullName", "")),
-                themed_field(label="Department", value=profile.get("department", "")),
-                themed_field(label="Semester", value=profile.get("semester", "")),
-                themed_field(label="Bio", value=profile.get("bio", ""), multiline=True, min_lines=3),
-                themed_field(label="Starting rate (PKR)", value=str(profile.get("startingRate", 0))),
+                *profile_fields,
                 ft.FilledButton("Save profile", icon=ft.Icons.SAVE_OUTLINED,
-                                on_click=lambda e: save_profile(e, profile)),
+                                on_click=lambda e: save_profile(e, profile, profile_fields)),
             ], spacing=13), padding=20),
         ]
         if state["user"]["role"] == "FREELANCER":
@@ -1006,6 +1179,51 @@ def main(page: ft.Page):
                 ft.OutlinedButton("Save matching preference",
                                   on_click=lambda _: save_strategy(strategy.value)),
             ], spacing=9)))
+            resume_label = ft.Text(
+                profile.get("resume", {}).get("name", "No resume uploaded")
+                if isinstance(profile.get("resume"), dict) else "No resume uploaded",
+                color=MUTED, size=12,
+            )
+
+            async def choose_resume(_):
+                try:
+                    files = await resume_picker.pick_files(
+                        dialog_title="Upload resume",
+                        file_type=ft.FilePickerFileType.CUSTOM,
+                        allowed_extensions=["pdf", "docx"],
+                        allow_multiple=False,
+                        with_data=True,
+                    )
+                    if not files:
+                        return
+                    selected = files[0]
+                    mime = ("application/pdf" if selected.name.lower().endswith(".pdf")
+                            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                    if selected.size > 5 * 1024 * 1024:
+                        raise RuntimeError("Choose a resume smaller than 5 MB.")
+                    resume = {
+                        "name": selected.name,
+                        "mimeType": mime,
+                        "dataUrl": "data:" + mime + ";base64," +
+                                   base64.b64encode(selected.bytes).decode("ascii"),
+                    }
+                    updated = fetch("profiles/me", "PUT", {"resume": resume})
+                    state["profile"] = updated
+                    resume_label.value = selected.name
+                    resume_label.update()
+                    notify("Resume uploaded.")
+                except Exception as exc:
+                    show_error(exc)
+
+            content.append(card(ft.Row([
+                ft.Icon(ft.Icons.DESCRIPTION_OUTLINED, color=BLUE),
+                ft.Column([
+                    ft.Text("Resume", size=16, weight=ft.FontWeight.BOLD, color=INK),
+                    resume_label,
+                ], expand=True),
+                ft.OutlinedButton("Upload resume", icon=ft.Icons.UPLOAD_FILE,
+                                  on_click=choose_resume),
+            ], spacing=12), padding=16))
             portfolio = profile.get("portfolio", [])
             portfolio_rows = [
                 ft.Row([
@@ -1260,15 +1478,40 @@ def main(page: ft.Page):
         except Exception as exc:
             show_error(exc)
 
-    def save_profile(event, initial):
-        parent = event.control.parent
-        inputs = [control for control in parent.controls if isinstance(control, ft.TextField)]
+    def save_profile(event, initial, fields=None):
         try:
-            updated = fetch("profiles/me", "PUT", {
-                "fullName": inputs[0].value, "department": inputs[1].value,
-                "semester": inputs[2].value, "bio": inputs[3].value,
-                "startingRate": float(inputs[4].value or 0),
-            })
+            values = {}
+            for control in fields or []:
+                if not isinstance(control, ft.TextField):
+                    continue
+                label = str(control.label or "").casefold()
+                if label == "full name":
+                    values["fullName"] = control.value
+                elif label == "department":
+                    values["department"] = control.value
+                elif label == "company type":
+                    values["department"] = control.value
+                elif label == "semester":
+                    values["semester"] = control.value
+                elif label == "professional title":
+                    values["title"] = control.value
+                elif label == "location":
+                    values["location"] = control.value
+                elif label in ("about / company description", "bio"):
+                    values["bio"] = control.value
+                    if state["user"]["role"] == "COMPANY":
+                        values["companyDescription"] = control.value
+                elif label == "starting rate (pkr)":
+                    values["startingRate"] = float(control.value or 0)
+                elif label == "experience":
+                    values["experience"] = control.value
+                elif label == "education":
+                    values["education"] = control.value
+                elif label == "linkedin profile":
+                    values["linkedin"] = control.value
+                elif label == "website":
+                    values["website"] = control.value
+            updated = fetch("profiles/me", "PUT", values)
             state["profile"] = updated
             notify("Profile saved.")
         except Exception as exc:
@@ -1325,13 +1568,76 @@ def main(page: ft.Page):
         try:
             messages = fetch("messages/thread", query={"jobId": job_id, "peerId": peer_id})
             field = themed_field(label="Write a message", expand=True, border_radius=10)
+            selected_attachments = {"items": []}
+            attachment_label = ft.Text("No attachment", size=11, color=MUTED)
+
+            async def choose_attachment(_):
+                try:
+                    files = await attachment_picker.pick_files(
+                        dialog_title="Attach pictures or files",
+                        allow_multiple=True,
+                        with_data=True,
+                    )
+                    if not files:
+                        return
+                    items = []
+                    for selected in files:
+                        if selected.size > 5 * 1024 * 1024:
+                            raise RuntimeError(f"{selected.name} is larger than 5 MB.")
+                        if not selected.bytes:
+                            continue
+                        mime = {
+                            "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+                            "pdf": "application/pdf",
+                            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            "zip": "application/zip",
+                        }.get(selected.name.rsplit(".", 1)[-1].lower())
+                        if not mime:
+                            raise RuntimeError("Attach PNG, JPG, PDF, DOCX, or ZIP files.")
+                        items.append({
+                            "name": selected.name, "mimeType": mime, "size": selected.size,
+                            "dataUrl": "data:" + mime + ";base64," +
+                                       base64.b64encode(selected.bytes).decode("ascii"),
+                        })
+                    selected_attachments["items"] = items
+                    attachment_label.value = f"{len(items)} attachment(s) selected"
+                    attachment_label.update()
+                except Exception as exc:
+                    show_error(exc)
+
             def message_bubble(message):
                 mine = message["senderId"] == state["user"]["id"]
-                return ft.Container(
-                    ft.Text(message["content"], color=INK, size=12),
-                    padding=10, bgcolor=BLUE_TINT if mine else SURFACE_RAISED,
-                    border_radius=10,
-                    alignment=ft.Alignment.CENTER_RIGHT if mine else ft.Alignment.CENTER_LEFT,
+                attachment_controls = []
+                for attachment in message.get("attachments", []):
+                    mime = attachment.get("mimeType", "")
+                    if mime.startswith("image/"):
+                        attachment_controls.append(ft.Image(
+                            src=attachment["dataUrl"], width=220, height=150,
+                            fit=ft.BoxFit.COVER, border_radius=10,
+                        ))
+                    else:
+                        attachment_controls.append(ft.Container(
+                            ft.Row([
+                                ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=16, color=BLUE),
+                                ft.Text(attachment["name"], size=11, color=BLUE_LIGHT),
+                            ], spacing=6),
+                            padding=8, bgcolor=SURFACE_RAISED, border_radius=8,
+                        ))
+                bubble_content = ft.Column([
+                    ft.Text(message["content"], color=INK, size=12)
+                    if message.get("content") else ft.Container(),
+                    *attachment_controls,
+                ], spacing=7, tight=True)
+                bubble = ft.Container(
+                    content=bubble_content,
+                    padding=10,
+                    bgcolor=BLUE_TINT if mine else SURFACE_RAISED,
+                    border_radius=12,
+                )
+                return ft.Row(
+                    [bubble],
+                    alignment=ft.MainAxisAlignment.END if mine
+                    else ft.MainAxisAlignment.START,
                 )
             empty_state = ft.Text(
                 "Say hello to start your conversation.", color=MUTED, size=12,
@@ -1359,12 +1665,15 @@ def main(page: ft.Page):
             def send(_):
                 try:
                     content = str(field.value or "").strip()
-                    if not content:
+                    if not content and not selected_attachments["items"]:
                         return
                     sent_message = fetch("messages", "POST", {
                         "jobId": job_id, "receiverId": peer_id, "content": content,
+                        "attachments": selected_attachments["items"],
                     })
                     field.value = ""
+                    selected_attachments["items"] = []
+                    attachment_label.value = "No attachment"
                     try:
                         thread_messages[:] = fetch(
                             "messages/thread", query={"jobId": job_id, "peerId": peer_id},
@@ -1391,8 +1700,11 @@ def main(page: ft.Page):
 
             dialog = ft.AlertDialog(
                 title=ft.Text(conversation.get("job", {}).get("title", "Conversation")),
-                content=ft.Container(ft.Column([body, ft.Row([
-                    field, ft.IconButton(ft.Icons.SEND, on_click=send, icon_color=BLUE),
+                content=ft.Container(ft.Column([body, attachment_label, ft.Row([
+                    ft.IconButton(ft.Icons.ATTACH_FILE, tooltip="Attach picture or file",
+                                  on_click=choose_attachment, icon_color=BLUE),
+                    field,
+                    ft.IconButton(ft.Icons.SEND, on_click=send, icon_color=BLUE),
                 ])]), width=dialog_width(520)),
                 actions=[
                     ft.TextButton("Refresh", on_click=refresh_thread),
@@ -1546,10 +1858,10 @@ def main(page: ft.Page):
     def nav_items():
         role = state["user"]["role"]
         if role == "CLIENT":
-            return ["Dashboard", "My jobs", "Post a job", "Campus talent", "Contracts", "Messages", "Profile"]
+            return ["Dashboard", "My jobs", "Post a job", "Campus talent", "Matched freelancers", "Contracts", "Messages", "Profile"]
         if role == "COMPANY":
             if state["user"].get("companyApprovalStatus") == "APPROVED":
-                return ["Dashboard", "My jobs", "Post a job", "Contracts", "Messages", "Profile"]
+                return ["Dashboard", "My jobs", "Post a job", "Campus talent", "Matched freelancers", "Contracts", "Messages", "Profile"]
             return ["Dashboard", "Profile"]
         if role == "FREELANCER":
             return ["Dashboard", "Jobs", "Recommended", "My proposals", "Campus talent", "Contracts", "Messages", "Profile"]
@@ -1557,6 +1869,114 @@ def main(page: ft.Page):
             "Dashboard", "People", "Company approvals", "Skill catalogue",
             "Job moderation", "Settings",
         ]
+
+    def show_public_profile(user_id):
+        try:
+            public = fetch(f"profiles/{user_id}")
+            profile = public["profile"]
+            user = public["user"]
+            controls = [
+                ft.Row([
+                    profile_avatar(profile, 72),
+                    ft.Column([
+                        ft.Text(profile.get("fullName", "Marketplace member"),
+                                size=20, weight=ft.FontWeight.BOLD, color=INK),
+                        ft.Text(profile.get("title", profile.get("department", "")),
+                                color=BLUE_LIGHT, size=12),
+                        ft.Text(profile.get("location", ""), color=MUTED, size=12),
+                    ], expand=True),
+                    pill(user["role"].title()),
+                ], spacing=12),
+                ft.Text(profile.get("bio") or profile.get("companyDescription", ""),
+                        color="#C4CFDF", size=13),
+            ]
+            if user["role"] == "FREELANCER":
+                controls.extend([
+                    ft.Text("Experience", weight=ft.FontWeight.BOLD, color=INK),
+                    ft.Text(profile.get("experience", "No experience added yet."),
+                            color=MUTED, size=12),
+                    ft.Text("Education", weight=ft.FontWeight.BOLD, color=INK),
+                    ft.Text(profile.get("education", "No education added yet."),
+                            color=MUTED, size=12),
+                    ft.Row([
+                        pill(skill["name"], "#CBD5E1", SURFACE_RAISED)
+                        for skill in public.get("skills", [])
+                    ], wrap=True),
+                    ft.Text(f"{money(profile.get('startingRate'))} starting rate",
+                            color=INK, size=12),
+                ])
+                resume = profile.get("resume") or {}
+                controls.extend([
+                    ft.Text("Resume", weight=ft.FontWeight.BOLD, color=INK),
+                    ft.Row([
+                        ft.Text(resume.get("name", "No resume uploaded"),
+                                size=12, color=MUTED, expand=True),
+                        ft.OutlinedButton(
+                            "Open resume", icon=ft.Icons.OPEN_IN_NEW,
+                            action=ft.OpenUrl(
+                                url=resume["dataUrl"], target=ft.UrlTarget.BLANK,
+                            ),
+                        ) if resume.get("dataUrl") else ft.Container(),
+                    ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                    ft.Text("Portfolio", weight=ft.FontWeight.BOLD, color=INK),
+                ])
+                portfolio = profile.get("portfolio") or []
+                if portfolio:
+                    for item in portfolio:
+                        project_controls = [
+                            ft.Text(item.get("title", "Portfolio project"),
+                                    weight=ft.FontWeight.W_600, color=INK),
+                        ]
+                        if item.get("description"):
+                            project_controls.append(ft.Text(
+                                item["description"], size=12, color=MUTED,
+                            ))
+                        project_actions = []
+                        project_link = str(item.get("link") or "")
+                        if project_link.startswith(("https://", "http://")):
+                            project_actions.append(ft.TextButton(
+                                "Visit project", icon=ft.Icons.OPEN_IN_NEW,
+                                action=ft.OpenUrl(
+                                    url=project_link, target=ft.UrlTarget.BLANK,
+                                ),
+                            ))
+                        if item.get("fileDataUrl"):
+                            project_actions.append(ft.TextButton(
+                                f"View {item.get('fileName', 'attachment')}",
+                                icon=ft.Icons.ATTACH_FILE,
+                                action=ft.OpenUrl(
+                                    url=item["fileDataUrl"], target=ft.UrlTarget.BLANK,
+                                ),
+                            ))
+                        if project_actions:
+                            project_controls.append(ft.Row(
+                                project_actions, wrap=True,
+                            ))
+                        controls.append(card(
+                            ft.Column(project_controls, spacing=8), padding=14,
+                        ))
+                else:
+                    controls.append(ft.Text(
+                        "No portfolio projects added yet.", size=12, color=MUTED,
+                    ))
+            if profile.get("companyName"):
+                controls.extend([
+                    ft.Text(profile.get("companyName", ""), weight=ft.FontWeight.BOLD, color=INK),
+                    ft.Text(profile.get("companyType", ""), color=MUTED, size=12),
+                    ft.Text(profile.get("address", ""), color=MUTED, size=12),
+                ])
+            dialog = ft.AlertDialog(
+                title=ft.Text("Public profile"),
+                content=ft.Container(
+                    ft.Column(controls, spacing=11, scroll=ft.ScrollMode.AUTO),
+                    width=dialog_width(520), height=440,
+                ),
+                actions=[ft.TextButton("Close", on_click=lambda _: page.pop_dialog())],
+                shape=ft.RoundedRectangleBorder(radius=18),
+            )
+            page.show_dialog(dialog)
+        except Exception as exc:
+            show_error(exc)
 
     def section_content():
         section = state["section"]
@@ -1576,6 +1996,33 @@ def main(page: ft.Page):
             return messages_page()
         if section == "Profile":
             return profile_page()
+        if section == "Matched freelancers":
+            matches = fetch("matching/freelancers")
+            rows = []
+            for match in matches:
+                profile = match["profile"]
+                user = profile.get("user") or {}
+                rows.append(ft.Container(
+                    content=ft.Row([
+                        profile_avatar(profile, 54),
+                        ft.Column([
+                            ft.Text(profile.get("fullName", "Freelancer"),
+                                    weight=ft.FontWeight.BOLD, color=INK),
+                            ft.Text(profile.get("title", profile.get("department", "")),
+                                    color=MUTED, size=12),
+                            ft.Text(profile.get("location", "Campus talent"),
+                                    color=MUTED, size=11),
+                        ], expand=True),
+                        pill(f"{match.get('score', 0):.0f}% match"),
+                    ], spacing=12),
+                    on_click=lambda _, uid=user.get("id"): show_public_profile(uid),
+                    padding=14, border=ft.Border.all(1, BORDER),
+                    border_radius=14, bgcolor=SURFACE,
+                ))
+            return ft.Column([
+                heading("Matched freelancers", "Freelancers ranked for your client profile."),
+                *(rows or [card(ft.Text("Add skills to your profile to improve matches.", color=MUTED))]),
+            ], spacing=14, scroll=ft.ScrollMode.AUTO)
         if section == "People":
             return admin_users_page()
         if section == "Company approvals":
@@ -1588,17 +2035,22 @@ def main(page: ft.Page):
                            if (item.get("user") or {}).get("role") == "FREELANCER"]
             return ft.Column([
                 heading("Campus talent", "Meet skilled freelancers from your university."),
-                *(card(ft.Row([
-                    ft.Container(ft.Icon(ft.Icons.PERSON_OUTLINE, color=BLUE), padding=12,
-                                 bgcolor=BLUE_TINT, border_radius=30),
-                    ft.Column([
-                        ft.Text((item.get("profile") or {}).get("fullName", "Student"),
-                                weight=ft.FontWeight.BOLD, color=INK),
-                        ft.Text((item.get("profile") or {}).get("department", ""),
-                                color=MUTED, size=12),
-                    ], expand=True),
-                    pill(f"{(item.get('profile') or {}).get('avgRating', 0)} ★", ORANGE, ORANGE_TINT),
-                ]), padding=15) for item in freelancers),
+                *(ft.Container(
+                    content=ft.Row([
+                        profile_avatar(item.get("profile") or {}, 54),
+                        ft.Column([
+                            ft.Text((item.get("profile") or {}).get("fullName", "Student"),
+                                    weight=ft.FontWeight.BOLD, color=INK),
+                            ft.Text((item.get("profile") or {}).get("title",
+                                    (item.get("profile") or {}).get("department", "")),
+                                    color=MUTED, size=12),
+                        ], expand=True),
+                        pill(f"{(item.get('profile') or {}).get('avgRating', 0)} ★", ORANGE, ORANGE_TINT),
+                    ]),
+                    on_click=lambda _, uid=(item.get("user") or {}).get("id"): show_public_profile(uid),
+                    padding=15, border=ft.Border.all(1, BORDER),
+                    border_radius=14, bgcolor=SURFACE,
+                ) for item in freelancers),
             ], spacing=14, scroll=ft.ScrollMode.AUTO)
         if section == "Skill catalogue":
             skills = fetch("skills")
@@ -1678,8 +2130,10 @@ def main(page: ft.Page):
         menu = ft.Column([
             ft.Container(
                 content=ft.Row([
-                    ft.Container(ft.Icon(ft.Icons.SCHOOL_ROUNDED, color=ft.Colors.WHITE, size=20),
-                                 bgcolor=BLUE, padding=9, border_radius=12),
+                    ft.Container(ft.Image(src="/job-connects-logo.svg",
+                                          width=38, height=38, fit=ft.BoxFit.CONTAIN),
+                                 bgcolor=BLUE_TINT, padding=6, border_radius=12,
+                                 border=ft.Border.all(1, "#335B87")),
                     ft.Column([
                         ft.Text("Job Connects", size=15, weight=ft.FontWeight.BOLD, color=INK),
                         ft.Text("CAMPUS MARKETPLACE", size=9, color=MUTED, weight=ft.FontWeight.W_600),
@@ -1725,9 +2179,11 @@ def main(page: ft.Page):
                     open_form("Post a campus job",
                               [("title", "Job title", ""), ("description", "Describe the work", ""),
                                ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                               ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30")],
+                               ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
+                               ("keywords", "Keywords (comma separated)", "")],
                               "Publish job", lambda values: fetch("jobs", "POST", {
                                   **values, "budget": float(values["budget"]), "requiredSkillIds": [],
+                                  "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
                               })) if label == "Post a job" else navigate(label)
                 ),
                 padding=ft.Padding.symmetric(horizontal=14, vertical=11),
@@ -1768,10 +2224,12 @@ def main(page: ft.Page):
                             "Post a campus job",
                             [("title", "Job title", ""), ("description", "Describe the work", ""),
                              ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30")],
+                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
+                             ("keywords", "Keywords (comma separated)", "")],
                             "Publish job", lambda values: fetch("jobs", "POST", {
                                 **values, "budget": float(values["budget"]),
                                 "requiredSkillIds": [],
+                                "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
                             }),
                         ) if label == "Post a job" else navigate(label)
                     ),
