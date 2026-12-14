@@ -2,9 +2,15 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
 
 $workspace = $PSScriptRoot
-$python = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"
+$python = Join-Path $workspace ".venv\Scripts\python.exe"
 $apiUrl = "http://127.0.0.1:8000/api/health"
 $appUrl = "http://127.0.0.1:8550"
+$mongoDataPath = $null
+$mongoDataEntry = Get-Content (Join-Path $workspace ".env") -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match "^MONGO_DATA_PATH=" } | Select-Object -First 1
+if ($mongoDataEntry) {
+    $mongoDataPath = ($mongoDataEntry -split "=", 2)[1].Trim().Trim('"')
+}
 
 function Test-Listener([int]$Port) {
     $connection = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
@@ -46,13 +52,28 @@ try {
         throw "Python 3.11 was not found at $python."
     }
 
-    $mongoService = Get-Service -Name "MongoDB" -ErrorAction SilentlyContinue
-    if ($mongoService) {
-        if ($mongoService.Status -ne "Running") {
-            Start-Service -Name "MongoDB"
+    if (-not (Test-Listener 27017)) {
+        if (-not [string]::IsNullOrWhiteSpace($mongoDataPath)) {
+            $mongoExecutable = Join-Path $env:ProgramFiles "MongoDB\Server\8.0\bin\mongod.exe"
+            if (-not (Test-Path $mongoExecutable)) {
+                throw "MongoDB was not found at $mongoExecutable."
+            }
+            if (-not (Test-Path $mongoDataPath)) {
+                throw "The configured MongoDB data directory was not found: $mongoDataPath."
+            }
+            $mongoLogPath = Join-Path (Split-Path $mongoDataPath -Parent) "mongodb.log"
+            $mongoArguments = "--dbpath `"$mongoDataPath`" --bind_ip 127.0.0.1 --port 27017 --logpath `"$mongoLogPath`""
+            Start-Process -FilePath $mongoExecutable -ArgumentList $mongoArguments -WindowStyle Hidden
+        } else {
+            $mongoService = Get-Service -Name "MongoDB" -ErrorAction SilentlyContinue
+            if ($mongoService) {
+                if ($mongoService.Status -ne "Running") {
+                    Start-Service -Name "MongoDB"
+                }
+            } else {
+                throw "MongoDB is not running and its Windows service was not found."
+            }
         }
-    } elseif (-not (Test-Listener 27017)) {
-        throw "MongoDB is not running and its Windows service was not found."
     }
     Wait-Until { Test-Listener 27017 } "MongoDB"
 
