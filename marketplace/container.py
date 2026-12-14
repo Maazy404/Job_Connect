@@ -18,6 +18,9 @@ def container():
         for key, options in definitions:
             db[collection].create_index(key, **options)
     db["proposals"].create_index([("jobId", 1), ("freelancerId", 1)], unique=True)
+    db["offers"].create_index(
+        "jobId", unique=True, partialFilterExpression={"status": "PENDING"}
+    )
     db["contracts"].create_index("jobId", unique=True)
     db["payments"].create_index("contractId", unique=True)
     db["reviews"].create_index([("contractId", 1), ("reviewerId", 1)], unique=True)

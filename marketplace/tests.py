@@ -9,7 +9,7 @@ from .errors import AuthorizationError, BusinessRuleError, ValidationError
 from .file_validation import validate_attachment
 from .matching import SkillMatchStrategy, WeightedMatchStrategy
 from .services import (
-    AdminService, AuditService, AuthService, JobService, MessageService, PaymentService,
+    AdminService, AuditService, AuthService, ContractService, JobService, MessageService, PaymentService,
     ProfileService, ProposalService, ReviewService,
 )
 from .views import dispatch
@@ -33,12 +33,15 @@ class MemoryRepository:
             item.get(key) == value for key, value in query.items()
         )]
 
+    def count(self, query=None, **_kwargs):
+        return len(self.find(query))
+
     def insert(self, item, session=None):
         stored = {"id": str(len(self.items) + 1), **item}
         self.items.append(stored)
         return stored
 
-    def update(self, query, changes):
+    def update(self, query, changes, **_kwargs):
         item = self.first(query)
         if not item:
             return None
@@ -47,6 +50,13 @@ class MemoryRepository:
 
     def atomic_update(self, query, changes, session=None):
         return self.update(query, changes)
+
+    def delete(self, query, **_kwargs):
+        item = self.first(query)
+        if not item:
+            return False
+        self.items.remove(item)
+        return True
 
 
 class AuditAndMessagingTests(SimpleTestCase):
@@ -161,6 +171,130 @@ class MatchingStrategyTests(SimpleTestCase):
 
 
 class MarketplaceRuleTests(SimpleTestCase):
+    def test_job_creation_persists_requirements_scope_and_screening(self):
+        service = JobService(
+            MemoryRepository(), MemoryRepository(), MemoryRepository(),
+            MemoryRepository([{"id": "skill-1"}]),
+        )
+        job = service.create({"id": "client-1", "role": "CLIENT"}, {
+            "title": "Design a poster", "description": "Create a campaign poster.",
+            "category": "Poster Design", "budget": 1200, "paymentType": "HOURLY",
+            "deadline": (date.today() + timedelta(days=14)).isoformat(),
+            "applicationDeadline": (date.today() + timedelta(days=5)).isoformat(),
+            "startDate": (date.today() + timedelta(days=7)).isoformat(),
+            "expectedDuration": "Two weeks", "requiredSkillIds": ["skill-1"],
+            "experienceLevel": "INTERMEDIATE", "qualifications": "Figma experience",
+            "responsibilities": "Create and revise designs",
+            "deliverables": "Print-ready PDF", "complexity": "MEDIUM",
+            "screeningQuestions": ["Share a design sample."], "status": "DRAFT",
+        })
+
+        self.assertEqual(job["status"], "DRAFT")
+        self.assertEqual(job["paymentType"], "HOURLY")
+        self.assertEqual(job["requiredSkillIds"], ["skill-1"])
+        self.assertEqual(job["screeningQuestions"], ["Share a design sample."])
+        self.assertEqual(job["deliverables"], "Print-ready PDF")
+
+    def test_job_status_lifecycle_draft_open_paused_closed(self):
+        jobs = MemoryRepository([{
+            "id": "job-1", "clientId": "client-1", "status": "DRAFT",
+            "title": "Campus task", "description": "Complete a campus task.",
+            "budget": 100, "deadline": (date.today() + timedelta(days=7)).isoformat(),
+        }])
+        service = JobService(jobs, MemoryRepository(), MemoryRepository(), MemoryRepository())
+        actor = {"id": "client-1", "role": "CLIENT"}
+
+        service.set_status(actor, "job-1", "OPEN")
+        service.set_status(actor, "job-1", "PAUSED")
+        service.set_status(actor, "job-1", "OPEN")
+        service.close(actor, "job-1")
+
+        self.assertEqual(jobs.get("job-1")["status"], "CLOSED")
+        self.assertEqual(
+            [entry["status"] for entry in jobs.get("job-1")["statusHistory"]],
+            ["OPEN", "PAUSED", "OPEN", "CLOSED"],
+        )
+
+    def test_incomplete_draft_can_be_completed_before_publishing(self):
+        jobs = MemoryRepository()
+        service = JobService(jobs, MemoryRepository(), MemoryRepository(), MemoryRepository())
+        actor = {"id": "client-1", "role": "CLIENT"}
+        draft = service.create(actor, {"status": "DRAFT"})
+
+        service.update(actor, draft["id"], {
+            "title": "Campus task", "description": "Complete a campus task.",
+            "budget": 100,
+            "deadline": (date.today() + timedelta(days=7)).isoformat(),
+        })
+        published = service.set_status(actor, draft["id"], "OPEN")
+
+        self.assertEqual(published["status"], "OPEN")
+        self.assertEqual(published["title"], "Campus task")
+
+    def test_only_client_roles_can_edit_jobs(self):
+        service = JobService(
+            MemoryRepository([{"id": "job-1", "clientId": "student-1", "status": "DRAFT"}]),
+            MemoryRepository(), MemoryRepository(), MemoryRepository(),
+        )
+        with self.assertRaises(AuthorizationError):
+            service.update({"id": "student-1", "role": "FREELANCER"}, "job-1", {})
+
+    def test_mine_includes_total_and_pending_proposal_counts(self):
+        jobs = MemoryRepository([
+            {"id": "job-1", "clientId": "client-1"},
+            {"id": "job-2", "clientId": "client-1"},
+            {"id": "other-job", "clientId": "client-2"},
+        ])
+        proposals = MemoryRepository([
+            {"jobId": "job-1", "status": "PENDING"},
+            {"jobId": "job-1", "status": "ACCEPTED"},
+            {"jobId": "job-1", "status": "PENDING"},
+            {"jobId": "job-2", "status": "REJECTED"},
+        ])
+        service = JobService(jobs, proposals, MemoryRepository(), MemoryRepository())
+
+        result = service.mine({"id": "client-1", "role": "CLIENT"})
+
+        self.assertEqual(
+            [(job["proposalCount"], job["pendingProposalCount"]) for job in result],
+            [(3, 2), (1, 0)],
+        )
+
+    def test_job_listing_omits_file_contents_but_detail_keeps_them(self):
+        stored_job = {
+            "id": "job-1", "clientId": "client-1", "status": "OPEN",
+            "attachments": [{
+                "name": "reference.pdf", "size": 4,
+                "mimeType": "application/pdf", "dataUrl": "data:application/pdf;base64,JVBER",
+            }],
+        }
+        service = JobService(
+            MemoryRepository([stored_job]), MemoryRepository(),
+            MemoryRepository(), MemoryRepository(),
+        )
+
+        listed_job = service.list({"id": "student-1", "role": "FREELANCER"})[0]
+        detailed_job = service.get("job-1")
+
+        self.assertNotIn("dataUrl", listed_job["attachments"][0])
+        self.assertEqual(listed_job["attachments"][0]["name"], "reference.pdf")
+        self.assertEqual(detailed_job["attachments"][0]["dataUrl"],
+                         "data:application/pdf;base64,JVBER")
+
+    def test_job_rejects_reference_files_over_combined_size_limit(self):
+        service = JobService(
+            MemoryRepository(), MemoryRepository(), MemoryRepository(), MemoryRepository(),
+        )
+        data = {
+            "title": "Design a poster", "description": "Create a campaign poster.",
+            "budget": 1200, "deadline": (date.today() + timedelta(days=14)).isoformat(),
+            "requiredSkillIds": [], "attachments": [{}, {}],
+        }
+        with patch("marketplace.services.validate_attachment", side_effect=[
+            {"size": 2_500_000}, {"size": 2_500_000},
+        ]), self.assertRaises(ValidationError):
+            service.create({"id": "client-1", "role": "CLIENT"}, data)
+
     def test_client_can_create_valid_job(self):
         service = JobService(
             MemoryRepository(), MemoryRepository(), MemoryRepository(), MemoryRepository()
@@ -257,8 +391,179 @@ class MarketplaceRuleTests(SimpleTestCase):
                 "bidAmount": 100, "deliveryDays": 2,
             })
 
+    def test_proposal_requires_answers_to_all_job_screening_questions(self):
+        job = {
+            "id": "job-1", "clientId": "client-1", "title": "Campus site", "status": "OPEN",
+            "screeningQuestions": ["What relevant experience do you have?"],
+        }
+        service = ProposalService(
+            MemoryRepository([job]), MemoryRepository(),
+            MemoryRepository(), MemoryRepository(), AuditService(MemoryRepository()),
+        )
+
+        with self.assertRaises(ValidationError):
+            service.submit({"id": "student-1", "role": "FREELANCER"}, {
+                "jobId": "job-1", "coverLetter": "I can do this",
+                "bidAmount": 100, "deliveryDays": 2,
+            })
+
+        proposal = service.submit({"id": "student-2", "role": "FREELANCER"}, {
+            "jobId": "job-1", "coverLetter": "I can do this",
+            "bidAmount": 100, "deliveryDays": 2,
+            "screeningAnswers": [{
+                "question": "What relevant experience do you have?",
+                "answer": "I have completed two campus projects.",
+            }],
+        })
+        self.assertEqual(proposal["screeningAnswers"][0]["answer"],
+                         "I have completed two campus projects.")
+
+    def test_client_can_shortlist_and_invite_an_applicant_to_interview(self):
+        job = {"id": "job-1", "clientId": "client-1", "title": "Design", "status": "OPEN"}
+        proposal = {
+            "id": "proposal-1", "jobId": "job-1", "freelancerId": "student-1",
+            "status": "PENDING",
+        }
+        proposals = MemoryRepository([proposal])
+        service = ProposalService(
+            MemoryRepository([job]), proposals, MemoryRepository(),
+            MemoryRepository(), AuditService(MemoryRepository()),
+        )
+        actor = {"id": "client-1", "role": "CLIENT"}
+
+        self.assertEqual(service.review(actor, "proposal-1", "shortlist")["status"],
+                         "SHORTLISTED")
+        self.assertEqual(service.review(actor, "proposal-1", "interview")["status"],
+                         "INTERVIEW")
+
+    def test_freelancer_can_resubmit_withdrawn_proposal(self):
+        job = {"id": "job1", "clientId": "client1", "status": "OPEN", "title": "Campus task"}
+        proposal = {
+            "id": "proposal1",
+            "jobId": "job1",
+            "freelancerId": "talent1",
+            "status": "WITHDRAWN",
+        }
+        proposals = MemoryRepository([proposal])
+        service = ProposalService(
+            MemoryRepository([job]), proposals,
+            MemoryRepository(), MemoryRepository(), AuditService(MemoryRepository()),
+        )
+
+        updated = service.resubmit({"id": "talent1", "role": "FREELANCER"}, "proposal1", {
+            "coverLetter": "Updated proposal",
+            "bidAmount": 150,
+            "deliveryDays": 3,
+        })
+
+        self.assertEqual(updated["status"], "PENDING")
+        self.assertEqual(updated["bidAmount"], 150)
+        self.assertEqual(proposals.first({"jobId": "job1", "freelancerId": "talent1"})["status"],
+                         "PENDING")
+
+    def test_freelancer_cannot_resubmit_pending_proposal(self):
+        job = {"id": "job1", "clientId": "client1", "status": "OPEN"}
+        proposal = {
+            "id": "proposal1",
+            "jobId": "job1",
+            "freelancerId": "talent1",
+            "status": "PENDING",
+        }
+        service = ProposalService(
+            MemoryRepository([job]), MemoryRepository([proposal]),
+            MemoryRepository(), MemoryRepository(), AuditService(MemoryRepository()),
+        )
+
+        with self.assertRaises(BusinessRuleError):
+            service.resubmit({"id": "talent1", "role": "FREELANCER"}, "proposal1", {
+                "coverLetter": "Updated proposal",
+                "bidAmount": 150,
+                "deliveryDays": 3,
+            })
+
 
 class PaymentAndReviewTests(SimpleTestCase):
+    def test_declining_an_offer_keeps_job_open_and_creates_no_contract(self):
+        job = {
+            "id": "job-1", "clientId": "client-1", "title": "Campus site",
+            "description": "Build a small campus website.", "status": "OPEN",
+            "deadline": (date.today() + timedelta(days=14)).isoformat(),
+            "paymentType": "FIXED", "budget": 1200,
+        }
+        proposal = {
+            "id": "proposal-1", "jobId": "job-1", "freelancerId": "student-1",
+            "status": "SHORTLISTED", "bidAmount": 1000,
+        }
+        jobs, proposals = MemoryRepository([job]), MemoryRepository([proposal])
+        offers, contracts, payments = MemoryRepository(), MemoryRepository(), MemoryRepository()
+        audit = AuditService(MemoryRepository())
+        service = ContractService(
+            jobs, proposals, offers, contracts, payments, MemoryRepository(),
+            PaymentService(payments, audit), audit,
+        )
+        client = {"id": "client-1", "role": "CLIENT"}
+        student = {"id": "student-1", "role": "FREELANCER"}
+        offer = service.send_offer(client, "proposal-1", {})
+
+        declined = service.respond_to_offer(student, offer["id"], "DECLINE")
+
+        self.assertEqual(declined["status"], "DECLINED")
+        self.assertEqual(proposals.get("proposal-1")["status"], "SHORTLISTED")
+        self.assertEqual(jobs.get("job-1")["status"], "OPEN")
+        self.assertEqual(contracts.items, [])
+        self.assertEqual(payments.items, [])
+
+    def test_contract_is_created_only_after_offer_acceptance(self):
+        job = {
+            "id": "job-1", "clientId": "client-1", "title": "Campus site",
+            "description": "Build a small campus website.", "status": "OPEN",
+            "deadline": (date.today() + timedelta(days=14)).isoformat(),
+            "paymentType": "FIXED", "budget": 1200,
+            "responsibilities": "Build and test the site",
+            "deliverables": "A working website",
+        }
+        proposal = {
+            "id": "proposal-1", "jobId": "job-1", "freelancerId": "student-1",
+            "status": "SHORTLISTED", "bidAmount": 1000, "deliveryDays": 10,
+        }
+        jobs, proposals = MemoryRepository([job]), MemoryRepository([proposal])
+        offers, contracts, payments = MemoryRepository(), MemoryRepository(), MemoryRepository()
+        jobs.collection = contracts.collection = object()
+        audit = AuditService(MemoryRepository())
+        service = ContractService(
+            jobs, proposals, offers, contracts, payments, MemoryRepository(),
+            PaymentService(payments, audit), audit,
+        )
+        client = {"id": "client-1", "role": "CLIENT"}
+        student = {"id": "student-1", "role": "FREELANCER"}
+
+        offer = service.send_offer(client, "proposal-1", {
+            "agreedAmount": 1100, "paymentType": "FIXED",
+            "milestones": ["Design", "Delivery"],
+        })
+
+        self.assertEqual(offer["status"], "PENDING")
+        self.assertEqual(contracts.items, [])
+        self.assertEqual(payments.items, [])
+
+        with patch("marketplace.services.run_transaction",
+                   side_effect=lambda _collection, operation: operation(None)):
+            contract = service.respond_to_offer(student, offer["id"], "ACCEPT")
+
+        self.assertEqual(contract["status"], "PENDING")
+        self.assertEqual(contract["agreedAmount"], 1100)
+        self.assertEqual(contract["milestones"], ["Design", "Delivery"])
+        self.assertEqual(jobs.get("job-1")["status"], "CLOSED")
+        self.assertEqual(payments.items, [])
+
+        with patch("marketplace.services.run_transaction",
+                   side_effect=lambda _collection, operation: operation(None)):
+            active_contract = service.activate(client, contract["id"])
+
+        self.assertEqual(active_contract["status"], "ACTIVE")
+        self.assertEqual(len(payments.items), 1)
+        self.assertEqual(payments.items[0]["amount"], 1100)
+
     def test_held_payment_can_be_released(self):
         payment = {"id": "payment1", "contractId": "contract1", "status": "HELD"}
         payments = MemoryRepository([payment])

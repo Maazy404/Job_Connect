@@ -7,7 +7,9 @@ from pymongo.errors import PyMongoError
 
 from .container import container
 from .db import database
-from .errors import AppError, AuthenticationError, AuthorizationError, NotFoundError
+from .errors import (
+    AppError, AuthenticationError, AuthorizationError, BusinessRuleError, NotFoundError,
+)
 from .services import public_user
 
 
@@ -111,6 +113,8 @@ def dispatch(request, parts):
         return response_data(c.job.create(actor(), data), 201)
     if route == "jobs/mine" and method == "GET":
         return response_data(c.job.mine(actor()))
+    if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "status" and method == "PUT":
+        return response_data(c.job.set_status(actor(), parts[1], data.get("status", "")))
     if len(parts) == 2 and parts[0] == "jobs" and method == "GET":
         job = c.job.get(parts[1])
         profile = c.profile.profiles.first({"userId": job["clientId"]})
@@ -161,14 +165,28 @@ def dispatch(request, parts):
         return response_data(c.proposal.submit(actor(), data), 201)
     if route == "proposals/mine" and method == "GET":
         return response_data(c.proposal.mine(actor()))
+    if route == "offers/mine" and method == "GET":
+        return response_data(c.contract.list_offers(actor()))
+    if len(parts) == 3 and parts[0] == "offers" and parts[2] == "respond" and method == "POST":
+        return response_data(
+            c.contract.respond_to_offer(actor(), parts[1], data.get("decision", ""))
+        )
     if len(parts) == 3 and parts[0] == "proposals" and method == "POST":
         action, proposal_id = parts[2], parts[1]
         if action == "withdraw":
             return response_data(c.proposal.withdraw(actor(), proposal_id))
+        if action == "resubmit":
+            return response_data(c.proposal.resubmit(actor(), proposal_id, data))
         if action == "reject":
             return response_data(c.proposal.reject(actor(), proposal_id))
+        if action in ("shortlist", "interview"):
+            return response_data(c.proposal.review(actor(), proposal_id, action))
+        if action == "offer":
+            return response_data(c.contract.send_offer(actor(), proposal_id, data), 201)
         if action == "accept":
-            return response_data(c.contract.accept(actor(), proposal_id), 201)
+            raise BusinessRuleError(
+                "A client must send an offer, and the student must accept it, before a contract is created."
+            )
 
     if route == "contracts" and method == "GET":
         return response_data(c.contract.list_mine(actor()))
@@ -179,6 +197,8 @@ def dispatch(request, parts):
         return response_data(c.reviews.find({"contractId": parts[1]}))
     if len(parts) == 3 and parts[0] == "contracts" and method == "POST":
         contract_id, action = parts[1], parts[2]
+        if action == "activate":
+            return response_data(c.contract.activate(actor(), contract_id))
         if action == "submit":
             return response_data(c.contract.submit_work(actor(), contract_id, data))
         if action == "approve":
