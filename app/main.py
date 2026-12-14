@@ -1,5 +1,6 @@
 import base64
 import json
+import mimetypes
 import os
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -12,17 +13,30 @@ from app.profile_photo import crop_profile_photo, load_profile_photo
 
 load_dotenv()
 API_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000/api").rstrip("/")
-BLUE = "#4D8DFF"
-BLUE_LIGHT = "#B7D3FF"
-BLUE_TINT = "#122744"
+BLUE = "#F8F9FA"
+BLUE_LIGHT = "#F8F9FA"
+BLUE_TINT = "#1B263B"
+BUTTON_TEXT = "#1B263B"
 ORANGE = "#F59E0B"
 ORANGE_TINT = "#332515"
-INK = "#F3F6FC"
-MUTED = "#98A7BC"
-SURFACE = "#101827"
-SURFACE_RAISED = "#151F30"
-BACKGROUND = "#080D16"
-BORDER = "#243248"
+ERROR_TEXT = "#FCA5A5"
+ERROR_BACKGROUND = "#351C24"
+WARNING_TEXT = "#F6C177"
+SUCCESS_TEXT = "#55D6A4"
+SUCCESS_BACKGROUND = "#0E2A24"
+INK = "#F8F9FA"
+MUTED = "#CED4DA"
+SURFACE = "#212529"
+SURFACE_RAISED = "#495057"
+BACKGROUND = "#343A40"
+BORDER = "#495057"
+JOB_CATEGORIES = (
+    "Programming Help",
+    "Poster Design",
+    "Video Editing",
+    "Tutoring",
+    "Event Assistance",
+)
 
 
 class ApiClient:
@@ -69,30 +83,63 @@ def main(page: ft.Page):
     page.services.append(resume_picker)
     state = {
         "user": None, "profile": None, "section": "Dashboard", "search": "",
-        "notifications": [], "notification_error": None,
+        "notifications": [], "notification_error": None, "theme": "DARK",
     }
     page.title = "Job Connects | Campus Marketplace"
-    page.bgcolor = BACKGROUND
-    page.theme_mode = ft.ThemeMode.DARK
     page.padding = 0
     page.window_min_width = 375
-    input_theme = ft.InputDecorationTheme(
-        filled=True,
-        fill_color=SURFACE_RAISED,
-        label_style=ft.TextStyle(color=MUTED),
-        floating_label_style=ft.TextStyle(color=BLUE),
-        hint_style=ft.TextStyle(color=MUTED),
-        prefix_icon_color=MUTED,
-        suffix_icon_color=MUTED,
-    )
-    page.theme = ft.Theme(
-        color_scheme_seed=BLUE, use_material3=True,
-        input_decoration_theme=input_theme,
-    )
-    page.dark_theme = ft.Theme(
-        color_scheme_seed=BLUE, use_material3=True,
-        input_decoration_theme=input_theme,
-    )
+
+    def apply_theme(mode):
+        global BLUE, BLUE_LIGHT, BLUE_TINT, BUTTON_TEXT, ORANGE, ORANGE_TINT
+        global ERROR_TEXT, ERROR_BACKGROUND, WARNING_TEXT
+        global SUCCESS_TEXT, SUCCESS_BACKGROUND
+        global INK, MUTED, SURFACE, SURFACE_RAISED, BACKGROUND, BORDER
+        state["theme"] = mode
+        if mode == "LIGHT":
+            BLUE, BUTTON_TEXT = "#1B263B", "#F8F9FA"
+            BLUE_LIGHT, BLUE_TINT = "#1B263B", "#DEE2E6"
+            ORANGE, ORANGE_TINT = "#9A5A00", "#FFF1D6"
+            ERROR_TEXT, ERROR_BACKGROUND = "#B42318", "#FCE8E6"
+            WARNING_TEXT = "#8A4B08"
+            SUCCESS_TEXT, SUCCESS_BACKGROUND = "#136C46", "#DDF3E8"
+            INK, MUTED = "#212529", "#495057"
+            SURFACE, SURFACE_RAISED = "#F8F9FA", "#E9ECEF"
+            BACKGROUND, BORDER = "#F8F9FA", "#DEE2E6"
+            page.theme_mode = ft.ThemeMode.LIGHT
+        else:
+            BLUE, BUTTON_TEXT = "#F8F9FA", "#1B263B"
+            BLUE_LIGHT, BLUE_TINT = "#F8F9FA", "#1B263B"
+            ORANGE, ORANGE_TINT = "#F59E0B", "#332515"
+            ERROR_TEXT, ERROR_BACKGROUND = "#FCA5A5", "#351C24"
+            WARNING_TEXT = "#F6C177"
+            SUCCESS_TEXT, SUCCESS_BACKGROUND = "#55D6A4", "#0E2A24"
+            INK, MUTED = "#F8F9FA", "#CED4DA"
+            SURFACE, SURFACE_RAISED = "#212529", "#495057"
+            BACKGROUND, BORDER = "#343A40", "#495057"
+            page.theme_mode = ft.ThemeMode.DARK
+        page.bgcolor = BACKGROUND
+        input_theme = ft.InputDecorationTheme(
+            filled=True,
+            fill_color=SURFACE_RAISED,
+            label_style=ft.TextStyle(color=MUTED),
+            floating_label_style=ft.TextStyle(color=BLUE),
+            hint_style=ft.TextStyle(color=MUTED),
+            prefix_icon_color=MUTED,
+            suffix_icon_color=MUTED,
+        )
+        page.theme = ft.Theme(
+            color_scheme_seed=BLUE, use_material3=True,
+            input_decoration_theme=input_theme,
+        )
+        page.dark_theme = page.theme
+
+    def toggle_theme(_=None):
+        next_mode = "LIGHT" if state["theme"] == "DARK" else "DARK"
+        apply_theme(next_mode)
+        page.session.store.set("job_connects_theme", next_mode)
+        render()
+
+    apply_theme("DARK")
 
     def show_error(error):
         dialog = ft.AlertDialog(
@@ -134,7 +181,8 @@ def main(page: ft.Page):
         return ft.Row(
             controls=[
                 ft.Column(
-                    [ft.Text(title, size=26, weight=ft.FontWeight.BOLD, color=INK),
+                    [ft.Text(title, size=26, weight=ft.FontWeight.BOLD, color=INK,
+                             font_family="Georgia"),
                      ft.Text(subtitle, size=13, color=MUTED) if subtitle else ft.Container()],
                     spacing=4, expand=True,
                 ),
@@ -145,6 +193,9 @@ def main(page: ft.Page):
         )
 
     def hero(title, subtitle, action=None):
+        hero_background = ["#212529", "#343A40"] if state["theme"] == "DARK" else [
+            "#E9ECEF", "#DEE2E6",
+        ]
         return ft.Container(
             content=ft.Column([
                 ft.Row([
@@ -152,21 +203,24 @@ def main(page: ft.Page):
                     ft.Text("CAMPUS MARKETPLACE", size=10, weight=ft.FontWeight.W_600,
                             color=BLUE_LIGHT),
                 ], spacing=8),
-                ft.Text(title, size=23, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
-                ft.Text(subtitle, size=12, color="#E0E7FF"),
+                ft.Text(title, size=23, weight=ft.FontWeight.BOLD, color=INK,
+                        font_family="Georgia"),
+                ft.Text(subtitle, size=12, color=MUTED),
                 action if action else ft.Container(),
             ], spacing=8),
             gradient=ft.LinearGradient(
                 begin=ft.Alignment.TOP_LEFT,
                 end=ft.Alignment.BOTTOM_RIGHT,
-                colors=["#091321", "#14345B"],
+                colors=hero_background,
             ),
             border_radius=20,
-            border=ft.Border.all(1, "#1D385C"),
+            border=ft.Border.all(1, BORDER),
             padding=22,
         )
 
-    def pill(text, color=BLUE_LIGHT, background=BLUE_TINT):
+    def pill(text, color=None, background=None):
+        color = color if color is not None else BLUE_LIGHT
+        background = background if background is not None else BLUE_TINT
         return ft.Container(
             ft.Text(text, size=11, weight=ft.FontWeight.W_600, color=color),
             padding=ft.Padding.symmetric(horizontal=10, vertical=6),
@@ -202,11 +256,27 @@ def main(page: ft.Page):
 
     def open_form(title, fields, submit_label, submit):
         controls = {}
-        for key, label, default in fields:
-            controls[key] = themed_field(
-                label=label, value=default, border_radius=10,
-                text_size=13, filled=True, bgcolor=SURFACE_RAISED,
-            )
+        for field in fields:
+            key, label, default = field[:3]
+            if len(field) == 4:
+                controls[key] = ft.Dropdown(
+                    label=label,
+                    value=default,
+                    options=[ft.dropdown.Option(option) for option in field[3]],
+                    border_radius=10,
+                    filled=True,
+                    bgcolor=SURFACE_RAISED,
+                    fill_color=SURFACE_RAISED,
+                    border_color=BORDER,
+                    focused_border_color=BLUE,
+                    color=INK,
+                    label_style=ft.TextStyle(color=MUTED),
+                )
+            else:
+                controls[key] = themed_field(
+                    label=label, value=default, border_radius=10,
+                    text_size=13, filled=True, bgcolor=SURFACE_RAISED,
+                )
         def save(_):
             try:
                 submit({name: control.value for name, control in controls.items()})
@@ -225,13 +295,252 @@ def main(page: ft.Page):
             actions=[
                 ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
                 ft.FilledButton(submit_label, on_click=save, style=ft.ButtonStyle(
-                    bgcolor=BLUE, color=ft.Colors.WHITE,
+                    bgcolor=BLUE, color=BUTTON_TEXT,
                 )),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
             shape=ft.RoundedRectangleBorder(radius=18),
         )
         page.show_dialog(dialog)
+
+    def open_job_form(job=None):
+        try:
+            if job:
+                job = fetch(f"jobs/{job['id']}")["job"]
+            skills = fetch("skills")
+        except Exception as exc:
+            show_error(exc)
+            return
+        title = themed_field(label="Job title", value=(job or {}).get("title", ""))
+        category = ft.Dropdown(
+            label="Category", value=(job or {}).get("category", JOB_CATEGORIES[0]),
+            options=[ft.dropdown.Option(item) for item in JOB_CATEGORIES],
+            filled=True, bgcolor=SURFACE_RAISED, fill_color=SURFACE_RAISED,
+            border_color=BORDER, focused_border_color=BLUE, color=INK,
+        )
+        description = themed_field(
+            label="Description", value=(job or {}).get("description", ""),
+            multiline=True, min_lines=3, max_lines=6,
+        )
+        selected_skills = set((job or {}).get("requiredSkillIds", []))
+        required_skills = {
+            skill["id"]: ft.Checkbox(label=skill["name"],
+                                     value=skill["id"] in selected_skills)
+            for skill in skills
+        }
+        experience = ft.Dropdown(
+            label="Experience level", value=(job or {}).get("experienceLevel", "ENTRY"),
+            options=[
+                ft.dropdown.Option("ENTRY", "Entry level"),
+                ft.dropdown.Option("INTERMEDIATE", "Intermediate"),
+                ft.dropdown.Option("EXPERT", "Expert"),
+            ],
+            filled=True, bgcolor=SURFACE_RAISED, fill_color=SURFACE_RAISED,
+            border_color=BORDER, focused_border_color=BLUE, color=INK,
+        )
+        qualifications = themed_field(
+            label="Qualifications", value=(job or {}).get("qualifications", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        responsibilities = themed_field(
+            label="Responsibilities", value=(job or {}).get("responsibilities", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        deliverables = themed_field(
+            label="Deliverables", value=(job or {}).get("deliverables", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        complexity = ft.Dropdown(
+            label="Project complexity", value=(job or {}).get("complexity", "MEDIUM"),
+            options=[
+                ft.dropdown.Option("LOW", "Simple"),
+                ft.dropdown.Option("MEDIUM", "Medium"),
+                ft.dropdown.Option("HIGH", "Complex"),
+            ],
+            filled=True, bgcolor=SURFACE_RAISED, fill_color=SURFACE_RAISED,
+            border_color=BORDER, focused_border_color=BLUE, color=INK,
+        )
+        payment_type = ft.Dropdown(
+            label="Payment type", value=(job or {}).get("paymentType", "FIXED"),
+            options=[
+                ft.dropdown.Option("FIXED", "Fixed-price"),
+                ft.dropdown.Option("HOURLY", "Hourly rate"),
+                ft.dropdown.Option("MONTHLY", "Monthly rate"),
+            ],
+            filled=True, bgcolor=SURFACE_RAISED, fill_color=SURFACE_RAISED,
+            border_color=BORDER, focused_border_color=BLUE, color=INK,
+        )
+        budget = themed_field(label="Budget or rate (PKR)",
+                              value=str((job or {}).get("budget", "")),
+                              keyboard_type=ft.KeyboardType.NUMBER)
+        start_date = themed_field(label="Start date (YYYY-MM-DD)",
+                                  value=(job or {}).get("startDate", ""))
+        deadline = themed_field(label="Project deadline (YYYY-MM-DD)",
+                                value=(job or {}).get("deadline", ""))
+        duration = themed_field(label="Expected duration",
+                                value=(job or {}).get("expectedDuration", ""))
+        application_deadline = themed_field(
+            label="Last day to apply (YYYY-MM-DD)",
+            value=(job or {}).get("applicationDeadline", ""),
+        )
+        keywords = themed_field(
+            label="Keywords (comma separated)",
+            value=", ".join((job or {}).get("keywords", [])),
+        )
+        scope = themed_field(
+            label="Scope summary", value=(job or {}).get("scope", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        questions = themed_field(
+            label="Screening questions (one question per line)",
+            value="\n".join((job or {}).get("screeningQuestions", [])),
+            multiline=True, min_lines=2, max_lines=6,
+        )
+        attachment_state = list((job or {}).get("attachments", []))
+        attachment_label = ft.Text(
+            ", ".join(item.get("name", "Reference file") for item in attachment_state)
+            if attachment_state else "No reference files selected.",
+            color=MUTED, size=12,
+        )
+
+        async def choose_attachments(_):
+            try:
+                files = await attachment_picker.pick_files(
+                    dialog_title="Attach job references",
+                    file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=["png", "jpg", "jpeg", "pdf", "docx", "zip"],
+                    allow_multiple=True,
+                    with_data=True,
+                )
+                if not files:
+                    return
+                total_size = sum(file.size for file in files)
+                if total_size > 4.5 * 1024 * 1024:
+                    raise RuntimeError("Keep all reference files under 4.5 MB total.")
+                attachments = []
+                for selected in files:
+                    if not selected.bytes:
+                        raise RuntimeError(f"{selected.name} could not be read.")
+                    mime_type = mimetypes.guess_type(selected.name)[0]
+                    if selected.name.lower().endswith(".docx"):
+                        mime_type = (
+                            "application/vnd.openxmlformats-officedocument."
+                            "wordprocessingml.document"
+                        )
+                    if not mime_type:
+                        raise RuntimeError(f"Unsupported file type: {selected.name}.")
+                    attachments.append({
+                        "name": selected.name,
+                        "size": selected.size,
+                        "mimeType": mime_type,
+                        "dataUrl": "data:" + mime_type + ";base64," +
+                                   base64.b64encode(selected.bytes).decode("ascii"),
+                    })
+                attachment_state[:] = attachments
+                attachment_label.value = ", ".join(item["name"] for item in attachments)
+                attachment_label.update()
+            except Exception as exc:
+                show_error(exc)
+
+        def save_job(status):
+            try:
+                payload = {
+                    "title": title.value,
+                    "category": category.value,
+                    "description": description.value,
+                    "requiredSkillIds": [
+                        skill_id for skill_id, control in required_skills.items()
+                        if control.value
+                    ],
+                    "experienceLevel": experience.value,
+                    "qualifications": qualifications.value,
+                    "responsibilities": responsibilities.value,
+                    "deliverables": deliverables.value,
+                    "complexity": complexity.value,
+                    "scope": scope.value,
+                    "paymentType": payment_type.value,
+                    "budget": budget.value,
+                    "startDate": start_date.value,
+                    "deadline": deadline.value,
+                    "expectedDuration": duration.value,
+                    "applicationDeadline": application_deadline.value,
+                    "keywords": [item.strip() for item in keywords.value.split(",")
+                                 if item.strip()],
+                    "screeningQuestions": [item.strip() for item in questions.value.splitlines()
+                                           if item.strip()],
+                    "attachments": attachment_state,
+                    "status": status,
+                }
+                if job:
+                    fetch(f"jobs/{job['id']}", "PUT", payload)
+                    if status and status != job.get("status"):
+                        fetch(f"jobs/{job['id']}/status", "PUT", {"status": status})
+                else:
+                    fetch("jobs", "POST", payload)
+                page.pop_dialog()
+                render()
+                notify(
+                    "Job published." if status == "OPEN"
+                    else "Job saved as a draft." if status == "DRAFT"
+                    else "Job details saved."
+                )
+            except Exception as exc:
+                show_error(exc)
+
+        form_controls = [
+            ft.Text("Basic details", weight=ft.FontWeight.BOLD, color=INK),
+            title, category, description,
+            ft.Text("Requirements", weight=ft.FontWeight.BOLD, color=INK),
+            ft.Text("Required skills", size=12, color=MUTED),
+            ft.Column(list(required_skills.values()), spacing=2)
+            if required_skills else ft.Text("No skills are available yet.", color=MUTED),
+            experience, qualifications,
+            ft.Text("Scope", weight=ft.FontWeight.BOLD, color=INK),
+            scope, responsibilities, deliverables, complexity,
+            ft.Text("Payment", weight=ft.FontWeight.BOLD, color=INK),
+            payment_type, budget,
+            ft.Text("Timeline and hiring", weight=ft.FontWeight.BOLD, color=INK),
+            start_date, deadline, duration, application_deadline,
+            keywords,
+            ft.Text("Attachments", weight=ft.FontWeight.BOLD, color=INK),
+            ft.Row([
+                ft.OutlinedButton("Add reference files", icon=ft.Icons.ATTACH_FILE,
+                                  on_click=choose_attachments),
+                attachment_label,
+            ], spacing=10),
+            ft.Text("Screening", weight=ft.FontWeight.BOLD, color=INK),
+            questions,
+        ]
+        form_actions: list[ft.Control] = [
+            ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
+        ]
+        if job and job.get("status") != "DRAFT":
+            form_actions.append(ft.FilledButton(
+                "Save changes", on_click=lambda _: save_job(None),
+                style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+            ))
+        else:
+            form_actions.extend([
+                ft.OutlinedButton("Save draft", on_click=lambda _: save_job("DRAFT")),
+                ft.FilledButton(
+                    "Publish job", on_click=lambda _: save_job("OPEN"),
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ),
+            ])
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Edit job opportunity" if job else "Create a job opportunity",
+                          weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                ft.Column(form_controls, spacing=11, scroll=ft.ScrollMode.AUTO),
+                width=dialog_width(620),
+                height=min(620, max(350, (getattr(page, "height", None) or 800) - 140)),
+                padding=ft.Padding.only(top=10),
+            ),
+            actions=form_actions,
+            actions_alignment=ft.MainAxisAlignment.END,
+            shape=ft.RoundedRectangleBorder(radius=18),
+        ))
 
     def show_login(error_message=None, register=False, company=False):
         email = themed_field(label="Company email" if company else "University email", value="",
@@ -258,7 +567,7 @@ def main(page: ft.Page):
             focused_border_color=BLUE, color=INK,
             label_style=ft.TextStyle(color=MUTED),
         )
-        banner = ft.Text(error_message or "", color="#FCA5A5", size=12)
+        banner = ft.Text(error_message or "", color=ERROR_TEXT, size=12)
 
         def login(_=None, demo_role=None):
             try:
@@ -316,63 +625,115 @@ def main(page: ft.Page):
                 ft.OutlinedButton(
                     label, icon=icon, on_click=lambda _, r=role: login(demo_role=r),
                 )
-                for role, label, icon in demo_accounts[start:start + 2]
-            ], spacing=8)
-            for start in (0, 2)
+                for role, label, icon in demo_accounts[:3]
+            ], spacing=8, wrap=True),
+            ft.Row([
+                ft.OutlinedButton(
+                    label, icon=icon, on_click=lambda _, r=role: login(demo_role=r),
+                )
+                for role, label, icon in demo_accounts[3:]
+            ], spacing=8),
         ], spacing=8)
+        page_width = getattr(page, "width", None)
+        headline_size = (
+            min(42, max(32, page_width * 0.036))
+            if isinstance(page_width, (int, float)) else 42
+        )
         auth_fields = ([company_name, company_type, name, email, contact_phone, website,
                         address, company_description, password, confirm]
                        if register and company else
                        [name, email, department, semester, role, password, confirm]
                        if register else [email, password])
+        feature_rows = [
+            ("Software & development", "Build web, mobile, and automation projects.",
+             "Python · Django · React", ft.Icons.CODE),
+            ("Design & creative", "Shape interfaces, brands, and visual stories.",
+             "Figma · UI/UX · Graphic design", ft.Icons.PALETTE_OUTLINED),
+            ("Media & communication", "Create content and share ideas clearly.",
+             "Video · Writing · Events", ft.Icons.PLAY_CIRCLE_OUTLINE),
+        ]
         page.controls.clear()
         page.add(ft.Container(
             content=ft.Row([
                 ft.Container(
                     content=ft.Column([
-                        ft.Container(
-                            ft.Image(src="/job-connects-logo.svg", width=68, height=68,
-                                     fit=ft.BoxFit.CONTAIN),
-                            width=88, height=88, alignment=ft.Alignment.CENTER,
-                            bgcolor="#101F34", border=ft.Border.all(1, "#335B87"),
-                            border_radius=24,
-                            shadow=ft.BoxShadow(
-                                blur_radius=30, color="#4D8DFF50",
-                                offset=ft.Offset(0, 0),
+                        ft.Row([
+                            ft.Container(
+                                ft.Image(src="/job-connects-mark.png", width=34, height=34,
+                                         fit=ft.BoxFit.CONTAIN),
+                                width=44, height=44, alignment=ft.Alignment.CENTER,
+                                bgcolor=ft.Colors.WHITE, border_radius=12,
+                                border=ft.Border.all(1, BORDER),
                             ),
+                            ft.Text("Job Connects", size=17, weight=ft.FontWeight.BOLD,
+                                    color=INK),
+                        ], spacing=12),
+                        ft.Text("STUDENT MARKETPLACE", size=10, color=MUTED,
+                                weight=ft.FontWeight.W_600),
+                        ft.Text(
+                            "Skills of your campus,\none tap away.",
+                            size=headline_size, weight=ft.FontWeight.BOLD, color=INK,
+                            font_family="serif",
                         ),
-                        ft.Text("Job Connects", size=31, weight=ft.FontWeight.BOLD,
-                                color=ft.Colors.WHITE, text_align=ft.TextAlign.CENTER),
-                        ft.Container(width=28, height=2, bgcolor=ORANGE, border_radius=2),
-                        ft.Text("Skills of your campus, one tap away.", size=15,
-                                color="#D5E4F8", text_align=ft.TextAlign.CENTER),
-                        ft.Container(height=18),
-                        ft.Text("Discover student talent. Build real experience.",
-                                size=13, color="#9DB4D2", text_align=ft.TextAlign.CENTER),
-                    ], alignment=ft.MainAxisAlignment.CENTER,
-                       horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=12),
-                    expand=1, padding=48,
+                        ft.Text(
+                            "Discover student talent. Build real experience.",
+                            size=16, color=MUTED,
+                        ),
+                        ft.Container(height=8),
+                        *[
+                            ft.Container(
+                                ft.Row([
+                                    ft.Container(
+                                        ft.Icon(icon, color=INK, size=20),
+                                        width=42, height=42, alignment=ft.Alignment.CENTER,
+                                        bgcolor=SURFACE_RAISED, border_radius=12,
+                                    ),
+                                    ft.Column([
+                                        ft.Text(title, color=INK, weight=ft.FontWeight.W_600),
+                                        ft.Text(subtitle, color=MUTED, size=12),
+                                    ], spacing=3, expand=True),
+                                    ft.Text(tags, color=MUTED, size=11),
+                                ], spacing=12),
+                                padding=ft.Padding.symmetric(vertical=12),
+                                border=ft.Border.only(bottom=ft.BorderSide(1, BORDER)),
+                            )
+                            for title, subtitle, tags, icon in feature_rows
+                        ],
+                    ], alignment=ft.MainAxisAlignment.CENTER, spacing=14,
+                       scroll=ft.ScrollMode.AUTO),
+                    expand=1, padding=ft.Padding.symmetric(horizontal=48, vertical=32),
                     gradient=ft.LinearGradient(
                         begin=ft.Alignment.TOP_LEFT, end=ft.Alignment.BOTTOM_RIGHT,
-                        colors=["#08111F", "#102743", "#174477"],
+                        colors=(["#343A40", "#212529"] if state["theme"] == "DARK"
+                                else ["#F8F9FA", "#F8F9FA"]),
                     ),
                 ),
                 ft.Container(
                     content=ft.Column([
-                        ft.Container(
-                            ft.Row([
-                                ft.Icon(ft.Icons.SCHOOL_OUTLINED, color=BLUE_LIGHT, size=17),
-                                ft.Text("STUDENT MARKETPLACE", size=10, color=BLUE_LIGHT,
-                                        weight=ft.FontWeight.W_600),
-                            ], spacing=8),
-                            padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-                            bgcolor=BLUE_TINT, border_radius=18,
-                        ),
+                        ft.Row([
+                            ft.Container(
+                                content=ft.Row([
+                                    ft.Icon(ft.Icons.SCHOOL_OUTLINED, color=BLUE_LIGHT, size=17),
+                                    ft.Text("STUDENT MARKETPLACE", size=10, color=BLUE_LIGHT,
+                                            weight=ft.FontWeight.W_600),
+                                ], spacing=8),
+                                padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                                bgcolor=BLUE_TINT, border_radius=18,
+                            ),
+                            ft.IconButton(
+                                ft.Icons.LIGHT_MODE if state["theme"] == "DARK"
+                                else ft.Icons.DARK_MODE,
+                                tooltip="Switch to light theme" if state["theme"] == "DARK"
+                                else "Switch to dark theme",
+                                on_click=toggle_theme,
+                            ),
+                        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
                         ft.Text(
                                 ("Register your company" if company else "Create your account")
                                 if register else
                                 ("Company sign in" if company else "Welcome back"),
-                                size=26, weight=ft.FontWeight.BOLD, color=INK),
+                                size=32, weight=ft.FontWeight.BOLD, color=INK,
+                                font_family="serif"),
                         ft.Text(
                             "Submit your company details for admin review." if register and company
                             else "Join your university marketplace." if register
@@ -385,7 +746,7 @@ def main(page: ft.Page):
                                 on_click=lambda _: show_login(register=register, company=False),
                                 style=ft.ButtonStyle(
                                     bgcolor=BLUE if not company else SURFACE_RAISED,
-                                    color=ft.Colors.WHITE if not company else MUTED,
+                                    color=BUTTON_TEXT if not company else MUTED,
                                 ),
                             ),
                             ft.FilledButton(
@@ -393,7 +754,7 @@ def main(page: ft.Page):
                                 on_click=lambda _: show_login(register=register, company=True),
                                 style=ft.ButtonStyle(
                                     bgcolor=BLUE if company else SURFACE_RAISED,
-                                    color=ft.Colors.WHITE if company else MUTED,
+                                    color=BUTTON_TEXT if company else MUTED,
                                 ),
                             ),
                         ], spacing=8),
@@ -404,7 +765,7 @@ def main(page: ft.Page):
                                         if register else "Sign in",
                                         icon=ft.Icons.ARROW_FORWARD,
                                         on_click=login, width=400,
-                                        style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE)),
+                                        style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT)),
                         ft.TextButton("Back to sign in" if register else
                                       "New to Job Connects? Create an account",
                                       on_click=lambda _: show_login(
@@ -416,17 +777,24 @@ def main(page: ft.Page):
                             if register and company else
                             show_login(register=True, company=not company),
                         ),
-                        ft.Container(height=12),
-                        ft.Text("Quick demo access", size=12, color=MUTED,
-                                weight=ft.FontWeight.W_600) if not register else ft.Container(),
-                        demo_buttons if not register else ft.Container(),
-                        ft.Text("Payments are simulated. No real money is transferred.",
-                                size=11, color=MUTED),
-                    ], spacing=10, alignment=ft.MainAxisAlignment.CENTER,
+                        ft.Container(
+                            ft.Column([
+                                ft.Text("QUICK DEMO ACCESS", size=11, color=MUTED,
+                                        weight=ft.FontWeight.W_600),
+                                demo_buttons,
+                                ft.Text("Sandbox accounts. Payments are simulated and no real money moves.",
+                                        size=10, color=MUTED),
+                            ], spacing=8),
+                            visible=not register, bgcolor=SURFACE_RAISED,
+                            padding=14, border_radius=14,
+                        ),
+                    ], spacing=7, alignment=ft.MainAxisAlignment.CENTER,
                        horizontal_alignment=ft.CrossAxisAlignment.START,
                        scroll=ft.ScrollMode.AUTO, expand=True),
-                    width=470,
-                    padding=ft.Padding.symmetric(horizontal=32, vertical=24),
+                    width=420, bgcolor=SURFACE, border=ft.Border.all(1, BORDER),
+                    border_radius=24,
+                    padding=ft.Padding.symmetric(horizontal=24, vertical=18),
+                    margin=ft.Margin.symmetric(horizontal=12, vertical=12),
                 ),
             ], spacing=0, expand=True),
             expand=True, bgcolor=BACKGROUND,
@@ -491,12 +859,10 @@ def main(page: ft.Page):
 
         jobs = fetch("jobs/mine") if is_client else fetch("matching/recommended")
         contracts = fetch("contracts")
-        proposals = fetch("jobs/mine") if is_client else fetch("proposals/mine")
+        proposals = [] if is_client else fetch("proposals/mine")
         if is_client:
             posted = len(jobs)
-            pending = 0
-            for job in jobs:
-                pending += sum(p["status"] == "PENDING" for p in fetch(f"jobs/{job['id']}/proposals"))
+            pending = sum(job.get("pendingProposalCount", 0) for job in jobs)
             active = sum(row["contract"]["status"] in ("ACTIVE", "SUBMITTED") for row in contracts)
             released = sum((row.get("payment") or {}).get("status") == "RELEASED"
                            for row in contracts)
@@ -538,8 +904,8 @@ def main(page: ft.Page):
                                 color=MUTED, size=12),
                     ], expand=True, spacing=4),
                     pill(job.get("status", "OPEN").replace("_", " ").title(),
-                         "#55D6A4" if job.get("status") == "OPEN" else ORANGE,
-                         "#0E2A24" if job.get("status") == "OPEN" else ORANGE_TINT),
+                         SUCCESS_TEXT if job.get("status") == "OPEN" else ORANGE,
+                         SUCCESS_BACKGROUND if job.get("status") == "OPEN" else ORANGE_TINT),
                 ]),
                 padding=13,
                 border=ft.Border.only(bottom=ft.BorderSide(1, BORDER)),
@@ -549,19 +915,8 @@ def main(page: ft.Page):
                     ft.FilledButton(
                         "Post a job" if is_client else "Browse jobs",
                         icon=ft.Icons.ADD if is_client else ft.Icons.SEARCH,
-                        on_click=(lambda _: open_form(
-                            "Post a campus job",
-                            [("title", "Job title", ""), ("description", "Describe the work", ""),
-                             ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
-                             ("keywords", "Keywords (comma separated)", "")],
-                            "Publish job", lambda values: fetch("jobs", "POST", {
-                                **values, "budget": float(values["budget"]),
-                                "requiredSkillIds": [],
-                                "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
-                            }),
-                        )) if is_client else (lambda _: navigate("Jobs")),
-                        style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE),
+                        on_click=(lambda _: open_job_form()) if is_client else (lambda _: navigate("Jobs")),
+                        style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
                     ),
             ),
             ft.Row(stats_row, spacing=14),
@@ -587,36 +942,69 @@ def main(page: ft.Page):
     def job_card(job, score=None, client_mode=False, skill_map=None):
         if skill_map is None:
             skill_map = {skill["id"]: skill["name"] for skill in fetch("skills")}
-        tags = [pill(skill_map.get(identity, "Skill"), "#CBD5E1", SURFACE_RAISED)
+        tags = [pill(skill_map.get(identity, "Skill"), MUTED, SURFACE_RAISED)
                 for identity in job.get("requiredSkillIds", [])[:4]]
-        tags += [pill(keyword, "#CBD5E1", SURFACE_RAISED)
+        tags += [pill(keyword, MUTED, SURFACE_RAISED)
                  for keyword in job.get("keywords", [])[:4]]
+        payment_label = {
+            "FIXED": "Fixed-price",
+            "HOURLY": "Hourly",
+            "MONTHLY": "Monthly",
+        }.get(job.get("paymentType", "FIXED"), "Fixed-price")
         metadata = ft.Row([
             ft.Icon(ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED, size=15, color=MUTED),
-            ft.Text(money(job.get("budget")), size=12, color=INK, weight=ft.FontWeight.W_600),
+            ft.Text(f"{payment_label} · {money(job.get('budget'))}",
+                    size=12, color=INK, weight=ft.FontWeight.W_600),
             ft.Container(width=12),
             ft.Icon(ft.Icons.CALENDAR_TODAY_OUTLINED, size=14, color=MUTED),
             ft.Text(job.get("deadline", "Flexible")[:10], size=12, color=MUTED),
             ft.Container(expand=True),
-            pill(f"{score:.0f}% match" if score is not None else job.get("status", "OPEN").replace("_", " ").title(),
-                 "#55D6A4" if score is not None or job.get("status") == "OPEN" else ORANGE,
-                 "#0E2A24" if score is not None or job.get("status") == "OPEN" else ORANGE_TINT),
+            pill(f"{score:.0f}% match" if score is not None else job.get("status", "OPEN").title(),
+                 SUCCESS_TEXT if score is not None or job.get("status") == "OPEN" else ORANGE,
+                 SUCCESS_BACKGROUND if score is not None or job.get("status") == "OPEN"
+                 else ORANGE_TINT),
         ])
         buttons = []
-        if client_mode and job.get("status") == "OPEN":
+        if client_mode:
+            status = job.get("status", "OPEN")
+            if status in ("DRAFT", "OPEN", "PAUSED"):
+                buttons.append(ft.TextButton(
+                    "Edit", on_click=lambda _, j=job: open_job_form(j),
+                ))
             buttons.append(ft.OutlinedButton(
-                "Proposals", icon=ft.Icons.INBOX_OUTLINED,
+                "View applicants", icon=ft.Icons.INBOX_OUTLINED,
                 on_click=lambda _, j=job: show_proposals(j),
-            ))
-            buttons.append(ft.TextButton(
-                "Close job", on_click=lambda _, j=job: close_job(j),
-            ))
+            ) if status in ("OPEN", "PAUSED") else ft.Container())
+            if status == "OPEN":
+                buttons.extend([
+                    ft.TextButton(
+                        "Pause", on_click=lambda _, j=job: set_job_status(j, "PAUSED"),
+                    ),
+                    ft.TextButton("Close", on_click=lambda _, j=job: set_job_status(j, "CLOSED")),
+                ])
+            elif status == "PAUSED":
+                buttons.extend([
+                    ft.TextButton(
+                        "Resume", on_click=lambda _, j=job: set_job_status(j, "OPEN"),
+                    ),
+                    ft.TextButton("Close", on_click=lambda _, j=job: set_job_status(j, "CLOSED")),
+                ])
+            elif status == "DRAFT":
+                buttons.append(ft.FilledButton(
+                    "Publish", on_click=lambda _, j=job: set_job_status(j, "OPEN"),
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ))
         elif state["user"]["role"] == "FREELANCER" and not client_mode:
-            buttons.append(ft.FilledButton(
-                "Submit proposal", icon=ft.Icons.SEND_OUTLINED,
-                on_click=lambda _, j=job: proposal_form(j),
-                style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE),
-            ))
+            if job.get("status") == "OPEN":
+                buttons.append(ft.FilledButton(
+                    "Apply", icon=ft.Icons.SEND_OUTLINED,
+                    on_click=lambda _, j=job: proposal_form(j),
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ))
+        buttons.append(ft.OutlinedButton(
+            "Job details", icon=ft.Icons.INFO_OUTLINE,
+            on_click=lambda _, j=job, sm=skill_map: show_job_details(j, sm),
+        ))
         return card(ft.Column([
             ft.Row([
                 ft.Column([
@@ -626,19 +1014,151 @@ def main(page: ft.Page):
                 ], spacing=4, expand=True),
                 pill(job.get("category", "Job"), BLUE_LIGHT),
             ]),
-            ft.Text(job.get("description", ""), size=13, color="#C4CFDF",
+            ft.Text(job.get("description", ""), size=13, color=MUTED,
                     max_lines=3, overflow=ft.TextOverflow.ELLIPSIS),
             metadata,
             ft.Row(tags, wrap=True, spacing=6),
             ft.Row(buttons, spacing=8) if buttons else ft.Container(),
         ], spacing=13), padding=18)
 
-    def proposal_form(job):
-        cover = themed_field(label="Cover letter", multiline=True, min_lines=4)
-        bid = themed_field(label="Your bid (PKR)")
-        days = themed_field(label="Delivery time in days", value="5")
-        resume_state = {"file": None}
-        resume_label = ft.Text("No resume attached", size=12, color=MUTED)
+    def show_job_details(job, skill_map=None):
+        try:
+            job = fetch(f"jobs/{job['id']}")["job"]
+            if skill_map is None:
+                skill_map = {skill["id"]: skill["name"] for skill in fetch("skills")}
+        except Exception as exc:
+            show_error(exc)
+            return
+
+        def detail(label, value):
+            if not value:
+                return ft.Container()
+            return ft.Column([
+                ft.Text(label, size=11, color=MUTED, weight=ft.FontWeight.W_600),
+                ft.Text(str(value), size=13, color=INK),
+            ], spacing=3)
+
+        skills = [skill_map.get(identity, "Skill")
+                  for identity in job.get("requiredSkillIds", [])]
+        async def download_reference(item):
+            try:
+                data_url = item.get("dataUrl", "")
+                if not data_url or "," not in data_url:
+                    raise RuntimeError("The reference file is unavailable.")
+                await attachment_picker.save_file(
+                    dialog_title="Save reference file",
+                    file_name=item.get("name", "reference-file"),
+                    src_bytes=base64.b64decode(data_url.split(",", 1)[1], validate=True),
+                )
+            except Exception as exc:
+                show_error(exc)
+
+        attachments = [
+            ft.TextButton(
+                item.get("name", "Reference file"),
+                icon=ft.Icons.DOWNLOAD_OUTLINED,
+                on_click=lambda _, attachment=item: download_reference(attachment),
+            )
+            for item in job.get("attachments", [])
+        ]
+        questions = [
+            ft.Text(f"{index}. {question}", size=12, color=INK)
+            for index, question in enumerate(job.get("screeningQuestions", []), 1)
+        ]
+        payment_label = {
+            "FIXED": "Fixed-price",
+            "HOURLY": "Hourly rate",
+            "MONTHLY": "Monthly rate",
+        }.get(job.get("paymentType", "FIXED"), "Fixed-price")
+        controls = [
+            detail("Description", job.get("description")),
+            detail("Payment", f"{payment_label} · {money(job.get('budget'))}"),
+            detail("Required skills", ", ".join(skills)),
+            detail("Experience level", job.get("experienceLevel", "ENTRY").title()),
+            detail("Qualifications", job.get("qualifications")),
+            detail("Project complexity", job.get("complexity", "MEDIUM").title()),
+            detail("Scope", job.get("scope")),
+            detail("Responsibilities", job.get("responsibilities")),
+            detail("Deliverables", job.get("deliverables")),
+            detail("Start date", job.get("startDate")),
+            detail("Project deadline", job.get("deadline")),
+            detail("Expected duration", job.get("expectedDuration")),
+            detail("Last day to apply", job.get("applicationDeadline")),
+            detail("Keywords", ", ".join(job.get("keywords", []))),
+        ]
+        if attachments:
+            controls.extend([
+                ft.Text("Reference files", size=11, color=MUTED, weight=ft.FontWeight.W_600),
+                *attachments,
+            ])
+        if questions:
+            controls.extend([
+                ft.Text("Screening questions", size=11, color=MUTED,
+                        weight=ft.FontWeight.W_600),
+                *questions,
+            ])
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text(job.get("title", "Job opportunity"), weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                ft.Column(controls, spacing=12, scroll=ft.ScrollMode.AUTO),
+                width=dialog_width(560), height=440,
+            ),
+            actions=[ft.TextButton("Close", on_click=lambda _: page.pop_dialog())],
+            shape=ft.RoundedRectangleBorder(radius=18),
+        ))
+
+    def set_job_status(job, status):
+        try:
+            fetch(f"jobs/{job['id']}/status", "PUT", {"status": status})
+            render()
+            notify(f"Job {status.lower()}.")
+        except Exception as exc:
+            show_error(exc)
+
+    def proposal_form(job, proposal=None):
+        resume = proposal.get("resume") if proposal else None
+        existing_answers = {
+            item.get("question", ""): item.get("answer", "")
+            for item in (proposal or {}).get("screeningAnswers", [])
+        }
+        cover = themed_field(
+            label="Proposal and relevant experience",
+            multiline=True,
+            min_lines=4,
+            value=proposal.get("coverLetter", "") if proposal else "",
+        )
+        approach = themed_field(
+            label="How will you approach this work?",
+            multiline=True, min_lines=3,
+            value=proposal.get("proposedApproach", "") if proposal else "",
+        )
+        payment_label = {
+            "FIXED": "Your fixed-price offer (PKR)",
+            "HOURLY": "Your hourly rate (PKR)",
+            "MONTHLY": "Your monthly rate (PKR)",
+        }.get(job.get("paymentType", "FIXED"), "Your proposed amount (PKR)")
+        bid = themed_field(
+            label=payment_label,
+            value=str(proposal.get("bidAmount", "")) if proposal else "",
+        )
+        days = themed_field(
+            label="Expected delivery time in days",
+            value=str(proposal.get("deliveryDays", "5")) if proposal else "5",
+        )
+        screening_fields = [
+            (question, themed_field(
+                label=question, multiline=True, min_lines=2,
+                value=existing_answers.get(question, ""),
+            ))
+            for question in job.get("screeningQuestions", [])
+        ]
+        resume_state = {"file": resume}
+        resume_label = ft.Text(
+            resume.get("name", "Resume attached") if resume else "No resume attached",
+            size=12,
+            color=MUTED,
+        )
 
         async def choose_resume(_):
             try:
@@ -674,21 +1194,30 @@ def main(page: ft.Page):
                 payload = {
                     "jobId": job["id"], "coverLetter": cover.value,
                     "bidAmount": float(bid.value), "deliveryDays": int(days.value),
+                    "proposedApproach": approach.value,
+                    "screeningAnswers": [
+                        {"question": question, "answer": field.value}
+                        for question, field in screening_fields
+                    ],
                 }
                 if resume_state["file"]:
                     payload["resume"] = resume_state["file"]
-                fetch("proposals", "POST", payload)
+                if proposal:
+                    fetch(f"proposals/{proposal['id']}/resubmit", "POST", payload)
+                else:
+                    fetch("proposals", "POST", payload)
                 page.pop_dialog()
                 render()
-                notify("Proposal sent.")
+                notify("Proposal resubmitted." if proposal else "Proposal sent.")
             except Exception as exc:
                 show_error(exc)
 
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Send your proposal"),
+            title=ft.Text("Resubmit your proposal" if proposal else "Send your proposal"),
             content=ft.Container(ft.Column([
-                cover, bid, days,
+                cover, approach, bid, days,
+                *(field for _, field in screening_fields),
                 ft.Row([
                     ft.OutlinedButton("Attach resume", icon=ft.Icons.UPLOAD_FILE,
                                       on_click=choose_resume),
@@ -697,8 +1226,8 @@ def main(page: ft.Page):
             ], spacing=12, tight=True), width=dialog_width(480)),
             actions=[
                 ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
-                ft.FilledButton("Send proposal", on_click=send,
-                                style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE)),
+                ft.FilledButton("Resubmit proposal" if proposal else "Send proposal", on_click=send,
+                                style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT)),
             ],
             shape=ft.RoundedRectangleBorder(radius=18),
         )
@@ -713,20 +1242,65 @@ def main(page: ft.Page):
                 actions = []
                 if item["status"] == "PENDING":
                     actions.extend([
-                        ft.FilledButton("Accept", on_click=lambda _, p=item: accept_proposal(p),
-                                        style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE)),
+                        ft.OutlinedButton(
+                            "Shortlist",
+                            on_click=lambda _, p=item: review_proposal(p, "shortlist"),
+                        ),
+                        ft.OutlinedButton(
+                            "Interview",
+                            on_click=lambda _, p=item: review_proposal(p, "interview"),
+                        ),
                         ft.TextButton("Reject", on_click=lambda _, p=item: reject_proposal(p)),
                     ])
+                elif item["status"] == "SHORTLISTED":
+                    actions.extend([
+                        ft.OutlinedButton(
+                            "Invite to interview",
+                            on_click=lambda _, p=item: review_proposal(p, "interview"),
+                        ),
+                        ft.FilledButton(
+                            "Send offer", on_click=lambda _, p=item: offer_form(job, p),
+                            style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                        ),
+                        ft.TextButton("Reject", on_click=lambda _, p=item: reject_proposal(p)),
+                    ])
+                elif item["status"] == "INTERVIEW":
+                    actions.extend([
+                        ft.FilledButton(
+                            "Send offer", on_click=lambda _, p=item: offer_form(job, p),
+                            style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                        ),
+                        ft.TextButton("Reject", on_click=lambda _, p=item: reject_proposal(p)),
+                    ])
+                elif item["status"] == "OFFERED":
+                    actions.append(ft.Text("Offer sent · awaiting response", color=BLUE_LIGHT))
+                if profile.get("userId"):
+                    actions.append(ft.TextButton(
+                        "View student profile",
+                        on_click=lambda _, uid=profile["userId"]: show_public_profile(uid),
+                    ))
+                answer_controls = [
+                    ft.Column([
+                        ft.Text(answer.get("question", ""), size=11, color=MUTED),
+                        ft.Text(answer.get("answer", ""), size=12, color=INK),
+                    ], spacing=3)
+                    for answer in item.get("screeningAnswers", [])
+                ]
                 controls.append(card(ft.Column([
                     ft.Row([
                         ft.Column([
                             ft.Text(profile.get("fullName", "Freelancer"), weight=ft.FontWeight.BOLD, color=INK),
-                            ft.Text(f"{money(item['bidAmount'])}  ·  {item['deliveryDays']} days",
-                                    color=MUTED, size=12),
+                            ft.Text(
+                                f"{money(item['bidAmount'])} · {item['deliveryDays']} days",
+                                color=MUTED, size=12,
+                            ),
                         ], expand=True),
-                        pill(item["status"].title()),
+                        pill(item["status"].replace("_", " ").title()),
                     ]),
-                    ft.Text(item.get("coverLetter", ""), size=13, color="#C4CFDF"),
+                    ft.Text(item.get("coverLetter", ""), size=13, color=MUTED),
+                    ft.Text(item.get("proposedApproach", ""), size=12, color=MUTED,
+                            visible=bool(item.get("proposedApproach"))),
+                    ft.Column(answer_controls, spacing=8) if answer_controls else ft.Container(),
                     ft.Container(
                         ft.Row([
                             ft.Icon(ft.Icons.ATTACH_FILE, size=14, color=BLUE),
@@ -736,7 +1310,7 @@ def main(page: ft.Page):
                         visible=bool(item.get("resume")),
                         padding=8, bgcolor=BLUE_TINT, border_radius=8,
                     ),
-                    ft.Row(actions),
+                    ft.Row(actions, wrap=True, spacing=8),
                 ], spacing=10), padding=14))
             dialog = ft.AlertDialog(
                 modal=True, title=ft.Text(f"Proposals · {job['title']}"),
@@ -752,51 +1326,124 @@ def main(page: ft.Page):
         except Exception as exc:
             show_error(exc)
 
-    def accept_proposal(proposal):
+    def review_proposal(proposal, action):
         try:
-            fetch(f"proposals/{proposal['id']}/accept", "POST", {})
             page.pop_dialog()
-            notify("Proposal accepted. Contract and simulated held payment created.")
+            fetch(f"proposals/{proposal['id']}/{action}", "POST", {})
             render()
+            notify("Applicant shortlisted." if action == "shortlist"
+                   else "Applicant invited to interview.")
         except Exception as exc:
             show_error(exc)
 
     def reject_proposal(proposal):
         try:
+            page.pop_dialog()
             fetch(f"proposals/{proposal['id']}/reject", "POST", {})
-            notify("Proposal declined.")
             render()
+            notify("Proposal rejected.")
         except Exception as exc:
             show_error(exc)
 
-    def close_job(job):
-        try:
-            fetch(f"jobs/{job['id']}/close", "POST", {})
-            render()
-            notify("Job closed.")
-        except Exception as exc:
-            show_error(exc)
+    def offer_form(job, proposal):
+        amount = themed_field(
+            label="Agreed amount or rate (PKR)", value=str(proposal.get("bidAmount", "")),
+        )
+        payment_type = ft.Dropdown(
+            label="Payment type", value=job.get("paymentType", "FIXED"),
+            options=[
+                ft.dropdown.Option("FIXED", "Fixed-price"),
+                ft.dropdown.Option("HOURLY", "Hourly rate"),
+                ft.dropdown.Option("MONTHLY", "Monthly rate"),
+            ],
+            filled=True, bgcolor=SURFACE_RAISED, fill_color=SURFACE_RAISED,
+            border_color=BORDER, focused_border_color=BLUE, color=INK,
+        )
+        scope = themed_field(
+            label="Agreed project scope",
+            value=job.get("scope") or job.get("responsibilities") or job.get("description", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        deliverables = themed_field(
+            label="Deliverables", value=job.get("deliverables", ""),
+            multiline=True, min_lines=2, max_lines=4,
+        )
+        milestones = themed_field(
+            label="Milestones (one per line)", multiline=True, min_lines=2, max_lines=4,
+        )
+        start = themed_field(
+            label="Start date (YYYY-MM-DD)", value=job.get("startDate", ""),
+        )
+        end = themed_field(label="End date (YYYY-MM-DD)", value=job.get("deadline", ""))
+        schedule = themed_field(
+            label="Payment schedule", value="Payment after approved milestones.",
+        )
+        revisions = themed_field(
+            label="Revision terms", value="Up to two revision requests.",
+        )
 
-    def jobs_page(recommended=False):
+        def send(_):
+            try:
+                fetch(f"proposals/{proposal['id']}/offer", "POST", {
+                    "agreedAmount": float(amount.value),
+                    "paymentType": payment_type.value,
+                    "scope": scope.value,
+                    "deliverables": deliverables.value,
+                    "milestones": milestones.value.splitlines(),
+                    "startDate": start.value,
+                    "endDate": end.value,
+                    "paymentSchedule": schedule.value,
+                    "revisionTerms": revisions.value,
+                })
+                page.pop_dialog()
+                render()
+                notify("Private offer sent. No contract exists until the student accepts.")
+            except Exception as exc:
+                show_error(exc)
+
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Send a private offer", weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                ft.Column([
+                    amount, payment_type, scope, deliverables, milestones,
+                    start, end, schedule, revisions,
+                ], spacing=10, scroll=ft.ScrollMode.AUTO),
+                width=dialog_width(540), height=440,
+            ),
+            actions=[
+                ft.TextButton("Cancel", on_click=lambda _: page.pop_dialog()),
+                ft.FilledButton(
+                    "Send offer", on_click=send,
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ),
+            ],
+            shape=ft.RoundedRectangleBorder(radius=18),
+        ))
+
+    def jobs_page():
         user = state["user"]
         client_mode = user["role"] in ("CLIENT", "COMPANY")
         matching_fallback = False
         if client_mode:
             jobs = fetch("jobs/mine")
             rows = [{"job": item, "score": None} for item in jobs]
-        elif recommended:
+        else:
             try:
-                rows = fetch("matching/recommended")
+                recommended = fetch("matching/recommended")
             except Exception:
                 matching_fallback = True
-                rows = [{"job": item, "score": None} for item in fetch("jobs")]
-        else:
-            jobs = fetch("jobs")
-            try:
-                ranked = {item["job"]["id"]: item["score"] for item in fetch("matching/recommended")}
-            except Exception:
-                ranked = {}
-            rows = [{"job": job, "score": ranked.get(job["id"])} for job in jobs]
+                recommended = []
+            all_jobs = fetch("jobs")
+            recommended_ids = {item["job"]["id"] for item in recommended}
+            rows = [
+                *recommended,
+                *[
+                    {"job": job, "score": None}
+                    for job in all_jobs
+                    if job["id"] not in recommended_ids
+                ],
+            ]
         skills = fetch("skills")
         skill_map = {skill["id"]: skill["name"] for skill in skills}
         query = state["search"].strip().casefold()
@@ -808,25 +1455,13 @@ def main(page: ft.Page):
         ]).casefold()]
         cards = [job_card(item["job"], item.get("score"), client_mode, skill_map) for item in rows]
         return ft.Column([
-            heading("Recommended jobs" if recommended else ("My jobs" if client_mode else "Campus job board"),
-                    "Sorted by fit with your campus skills." if recommended else
+            heading("My jobs" if client_mode else "Jobs",
                     "Browse student opportunities and discover your next project.",
                     ft.FilledButton("Post a job", icon=ft.Icons.ADD,
-                                    on_click=lambda _: open_form(
-                                        "Post a campus job",
-                                        [("title", "Job title", ""), ("description", "Describe the work", ""),
-                                         ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                                         ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
-                                         ("keywords", "Keywords (comma separated)", "")],
-                                        "Publish job", lambda values: fetch("jobs", "POST", {
-                                            **values, "budget": float(values["budget"]),
-                                            "requiredSkillIds": [],
-                                            "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
-                                        }),
-                                    )) if client_mode else None),
+                                    on_click=lambda _: open_job_form()) if client_mode else None),
             ft.Container(
                 ft.Text("Matching is temporarily unavailable; showing all open jobs.",
-                        size=12, color="#F6C177"),
+                        size=12, color=WARNING_TEXT),
                 padding=12, bgcolor=ORANGE_TINT, border_radius=10,
             ) if matching_fallback else ft.Container(),
             themed_field(
@@ -904,7 +1539,7 @@ def main(page: ft.Page):
                     ], expand=True),
                     pill(f"{profile.get('avgRating', 0)} ★", ORANGE, ORANGE_TINT),
                 ]),
-                ft.Row([pill(name, "#CBD5E1", SURFACE_RAISED) for name in profile_skills[:5]],
+                ft.Row([pill(name, MUTED, SURFACE_RAISED) for name in profile_skills[:5]],
                        wrap=True, spacing=6) if profile_skills else
                 ft.Text("Building a campus profile", color=MUTED, size=11),
             ], spacing=9), padding=15)
@@ -961,6 +1596,18 @@ def main(page: ft.Page):
                         "jobId": c["jobId"], "peerId": p, "job": j,
                     }),
                 ))
+            if (contract["status"] == "PENDING"
+                    and state["user"]["id"] == contract["clientId"]):
+                actions.append(ft.FilledButton(
+                    "Accept agreement & start",
+                    on_click=lambda _, c=contract: contract_action(c, "activate"),
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ))
+            elif contract["status"] == "PENDING":
+                actions.append(ft.Text(
+                    "Waiting for the client to confirm the agreement.",
+                    size=12, color=MUTED,
+                ))
             if contract["status"] == "ACTIVE" and state["user"]["id"] == contract["freelancerId"]:
                 actions.append(ft.OutlinedButton("Submit work", icon=ft.Icons.UPLOAD_FILE,
                     on_click=lambda _, c=contract: work_form(c)))
@@ -969,7 +1616,7 @@ def main(page: ft.Page):
                     on_click=lambda _, c=contract: contract_action(c, "approve")))
                 actions.append(ft.TextButton("Request revision",
                     on_click=lambda _, c=contract: contract_action(c, "revision")))
-            if contract["status"] in ("ACTIVE", "SUBMITTED"):
+            if contract["status"] in ("PENDING", "ACTIVE", "SUBMITTED"):
                 actions.append(ft.TextButton("Cancel", on_click=lambda _, c=contract: contract_action(c, "cancel")))
             if contract["status"] == "COMPLETED":
                 actions.append(ft.OutlinedButton(
@@ -981,12 +1628,16 @@ def main(page: ft.Page):
                     ft.Column([
                         ft.Text(job.get("title", "Marketplace contract"), size=15,
                                 weight=ft.FontWeight.BOLD, color=INK),
-                        ft.Text(f"{money(contract['agreedAmount'])} · Started {contract['startedAt'][:10]}",
+                        ft.Text(
+                            f"{contract.get('paymentType', 'FIXED').title()} · "
+                            f"{money(contract['agreedAmount'])} · "
+                            f"{'Started' if contract.get('startedAt') else 'Created'} "
+                            f"{(contract.get('startedAt') or contract.get('createdAt', ''))[:10]}",
                                 color=MUTED, size=12),
                     ], expand=True),
                     pill(contract["status"].title(),
-                         "#55D6A4" if contract["status"] == "COMPLETED" else ORANGE,
-                         "#0E2A24" if contract["status"] == "COMPLETED" else ORANGE_TINT),
+                         SUCCESS_TEXT if contract["status"] == "COMPLETED" else ORANGE,
+                         SUCCESS_BACKGROUND if contract["status"] == "COMPLETED" else ORANGE_TINT),
                 ]),
                 ft.Row([
                     ft.Column([
@@ -996,7 +1647,7 @@ def main(page: ft.Page):
                             else ft.Icons.RADIO_BUTTON_CHECKED if step["status"] == "ACTIVE"
                             else ft.Icons.RADIO_BUTTON_UNCHECKED,
                             size=16,
-                            color="#55D6A4" if step["status"] == "COMPLETE"
+                            color=SUCCESS_TEXT if step["status"] == "COMPLETE"
                             else "#DC2626" if step["status"] == "CANCELLED"
                             else BLUE if step["status"] == "ACTIVE" else MUTED,
                         ),
@@ -1009,9 +1660,33 @@ def main(page: ft.Page):
                         {"label": "Payment", "status": "PENDING"},
                     ])
                 ], spacing=4),
+                ft.Text(f"Scope: {contract.get('scope', '')}", size=12, color=INK,
+                        visible=bool(contract.get("scope"))),
+                ft.Text(f"Deliverables: {contract.get('deliverables', '')}",
+                        size=12, color=INK,
+                        visible=bool(contract.get("deliverables"))),
+                ft.Text(
+                    "Milestones: " + " · ".join(contract.get("milestones", [])),
+                    size=12, color=MUTED, visible=bool(contract.get("milestones")),
+                ),
+                ft.Text(
+                    f"Dates: {contract.get('startDate', '')} – {contract.get('endDate', '')}",
+                    size=12, color=MUTED,
+                    visible=bool(contract.get("startDate") or contract.get("endDate")),
+                ),
+                ft.Text(f"Payment schedule: {contract.get('paymentSchedule', '')}",
+                        size=12, color=MUTED,
+                        visible=bool(contract.get("paymentSchedule"))),
+                ft.Text(f"Revision terms: {contract.get('revisionTerms', '')}",
+                        size=12, color=MUTED,
+                        visible=bool(contract.get("revisionTerms"))),
                 ft.Row([
                     ft.Icon(ft.Icons.PAYMENTS_OUTLINED, size=15, color=MUTED),
-                    ft.Text(f"Simulated payment · {payment.get('status', 'HELD')}", color=MUTED, size=11),
+                    ft.Text(
+                        f"Simulated payment · {payment.get('status', 'not held yet')}"
+                        if payment else "Payment is created when both parties activate the agreement.",
+                        color=MUTED, size=11,
+                    ),
                 ]),
                 ft.Row(actions, wrap=True, spacing=8),
             ], spacing=12), padding=17))
@@ -1036,7 +1711,8 @@ def main(page: ft.Page):
             payload = {"reason": "Please revise the submitted work."} if action == "revision" else {}
             fetch(f"contracts/{contract['id']}/{action}", "POST", payload)
             render()
-            notify("Contract updated.")
+            notify("Agreement active. Work can begin." if action == "activate"
+                   else "Contract updated.")
         except Exception as exc:
             show_error(exc)
 
@@ -1054,20 +1730,89 @@ def main(page: ft.Page):
         controls = []
         for proposal in proposals:
             job = proposal.get("job") or {}
+            can_withdraw = proposal["status"] in ("PENDING", "SHORTLISTED", "INTERVIEW")
             controls.append(card(ft.Row([
                 ft.Column([
                     ft.Text(job.get("title", "Campus job"), weight=ft.FontWeight.BOLD, color=INK),
-                    ft.Text(f"{money(proposal['bidAmount'])} · {proposal['deliveryDays']} days",
+                    ft.Text(
+                        f"{money(proposal['bidAmount'])} · "
+                        f"{proposal.get('deliveryDays', 0)} days · "
+                        f"{proposal.get('paymentType', job.get('paymentType', 'FIXED')).title()}",
                             color=MUTED, size=12),
                 ], expand=True),
-                pill(proposal["status"].title()),
+                pill(proposal["status"].replace("_", " ").title()),
                 ft.TextButton("Withdraw", on_click=lambda _, p=proposal: withdraw(p))
-                if proposal["status"] == "PENDING" else ft.Container(),
+                if can_withdraw else ft.FilledButton(
+                    "Resubmit proposal",
+                    on_click=lambda _, p=proposal: proposal_form(p["job"], p),
+                    style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                ) if proposal["status"] == "WITHDRAWN" else ft.Container(),
             ]), padding=16))
         return ft.Column([
             heading("My proposals", "Keep track of bids sent to campus clients."),
             *(controls or [card(ft.Text("You haven't sent a proposal yet.", color=MUTED))]),
         ], spacing=15, scroll=ft.ScrollMode.AUTO)
+
+    def offers_page():
+        offers = fetch("offers/mine")
+        controls = []
+        for offer in offers:
+            job = offer.get("job") or {}
+            actions = []
+            if offer.get("status") == "PENDING":
+                actions.extend([
+                    ft.FilledButton(
+                        "Accept offer",
+                        on_click=lambda _, item=offer: respond_to_offer(item, "ACCEPT"),
+                        style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
+                    ),
+                    ft.TextButton(
+                        "Decline", on_click=lambda _, item=offer: respond_to_offer(item, "DECLINE"),
+                    ),
+                ])
+            milestones = offer.get("milestones", [])
+            controls.append(card(ft.Column([
+                ft.Row([
+                    ft.Column([
+                        ft.Text(job.get("title", "Job opportunity"),
+                                weight=ft.FontWeight.BOLD, color=INK),
+                        ft.Text(
+                            f"{offer.get('paymentType', 'FIXED').title()} · "
+                            f"{money(offer.get('agreedAmount'))} · "
+                            f"{offer.get('startDate', '')} to {offer.get('endDate', '')}",
+                            color=MUTED, size=12,
+                        ),
+                    ], expand=True),
+                    pill(offer.get("status", "PENDING").title()),
+                ]),
+                ft.Text(f"Scope: {offer.get('scope', '')}", size=12, color=INK),
+                ft.Text(f"Deliverables: {offer.get('deliverables', '')}",
+                        size=12, color=INK),
+                ft.Text("Milestones: " + " · ".join(milestones),
+                        size=12, color=MUTED, visible=bool(milestones)),
+                ft.Text(f"Payment schedule: {offer.get('paymentSchedule', '')}",
+                        size=12, color=MUTED),
+                ft.Text(f"Revision terms: {offer.get('revisionTerms', '')}",
+                        size=12, color=MUTED),
+                ft.Row(actions, spacing=8),
+            ], spacing=10), padding=17))
+        return ft.Column([
+            heading("Offers", "Review the private terms before accepting or declining."),
+            *(controls or [card(ft.Text("No offers yet.", color=MUTED))]),
+        ], spacing=15, scroll=ft.ScrollMode.AUTO)
+
+    def respond_to_offer(offer, decision):
+        try:
+            fetch(f"offers/{offer['id']}/respond", "POST", {"decision": decision})
+            if decision == "ACCEPT":
+                state["section"] = "Contracts"
+                render()
+                notify("Offer accepted. A pending agreement was created for client confirmation.")
+            else:
+                render()
+                notify("Offer declined.")
+        except Exception as exc:
+            show_error(exc)
 
     def withdraw(proposal):
         try:
@@ -1448,7 +2193,7 @@ def main(page: ft.Page):
                         on_click=lambda _: save_profile_photo(
                             source, crop_position, crop_state,
                         ),
-                        style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE),
+                        style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
                     ),
                 ],
                 shape=ft.RoundedRectangleBorder(radius=18),
@@ -1725,8 +2470,9 @@ def main(page: ft.Page):
                 ft.DataCell(ft.Text((entry.get("profile") or {}).get("fullName", user["email"]))),
                 ft.DataCell(ft.Text(user["role"].title())),
                 ft.DataCell(pill("Active" if user.get("isActive") else "Inactive",
-                                 "#55D6A4" if user.get("isActive") else "#FCA5A5",
-                                 "#0E2A24" if user.get("isActive") else "#351C24")),
+                                 SUCCESS_TEXT if user.get("isActive") else ERROR_TEXT,
+                                 SUCCESS_BACKGROUND if user.get("isActive")
+                                 else ERROR_BACKGROUND)),
                 ft.DataCell(ft.TextButton(
                     "Deactivate" if user.get("isActive") else "Activate",
                     on_click=lambda _, u=user: toggle_user(u),
@@ -1757,7 +2503,7 @@ def main(page: ft.Page):
                     ft.FilledButton(
                         "Approve", icon=ft.Icons.CHECK,
                         on_click=lambda _, u=user: review_company(u, "approve"),
-                        style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE),
+                        style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT),
                     ),
                 ]
             cards.append(card(ft.Column([
@@ -1805,7 +2551,7 @@ def main(page: ft.Page):
                              value=settings.get("allowedEmailDomain", "@student.bahria.edu.pk"),
                              border_radius=10),
                 ft.FilledButton("Save domain", on_click=lambda e: save_domain(e),
-                                style=ft.ButtonStyle(bgcolor=BLUE, color=ft.Colors.WHITE)),
+                                style=ft.ButtonStyle(bgcolor=BLUE, color=BUTTON_TEXT)),
             ], spacing=13)),
         ], spacing=16)
 
@@ -1864,7 +2610,8 @@ def main(page: ft.Page):
                 return ["Dashboard", "My jobs", "Post a job", "Campus talent", "Matched freelancers", "Contracts", "Messages", "Profile"]
             return ["Dashboard", "Profile"]
         if role == "FREELANCER":
-            return ["Dashboard", "Jobs", "Recommended", "My proposals", "Campus talent", "Contracts", "Messages", "Profile"]
+            return ["Dashboard", "Jobs", "My proposals", "Offers", "Campus talent",
+                    "Contracts", "Messages", "Profile"]
         return [
             "Dashboard", "People", "Company approvals", "Skill catalogue",
             "Job moderation", "Settings",
@@ -1888,7 +2635,7 @@ def main(page: ft.Page):
                     pill(user["role"].title()),
                 ], spacing=12),
                 ft.Text(profile.get("bio") or profile.get("companyDescription", ""),
-                        color="#C4CFDF", size=13),
+                        color=MUTED, size=13),
             ]
             if user["role"] == "FREELANCER":
                 controls.extend([
@@ -1899,7 +2646,7 @@ def main(page: ft.Page):
                     ft.Text(profile.get("education", "No education added yet."),
                             color=MUTED, size=12),
                     ft.Row([
-                        pill(skill["name"], "#CBD5E1", SURFACE_RAISED)
+                        pill(skill["name"], MUTED, SURFACE_RAISED)
                         for skill in public.get("skills", [])
                     ], wrap=True),
                     ft.Text(f"{money(profile.get('startingRate'))} starting rate",
@@ -1986,10 +2733,10 @@ def main(page: ft.Page):
             return search_results_page()
         if section in ("Jobs", "My jobs"):
             return jobs_page()
-        if section == "Recommended":
-            return jobs_page(recommended=True)
         if section == "My proposals":
             return proposals_page()
+        if section == "Offers":
+            return offers_page()
         if section == "Contracts":
             return contracts_page()
         if section == "Messages":
@@ -2130,10 +2877,10 @@ def main(page: ft.Page):
         menu = ft.Column([
             ft.Container(
                 content=ft.Row([
-                    ft.Container(ft.Image(src="/job-connects-logo.svg",
+                    ft.Container(ft.Image(src="/job-connects-mark.png",
                                           width=38, height=38, fit=ft.BoxFit.CONTAIN),
-                                 bgcolor=BLUE_TINT, padding=6, border_radius=12,
-                                 border=ft.Border.all(1, "#335B87")),
+                                 bgcolor=ft.Colors.WHITE, padding=6, border_radius=12,
+                                 border=ft.Border.all(1, "#D5DCE7")),
                     ft.Column([
                         ft.Text("Job Connects", size=15, weight=ft.FontWeight.BOLD, color=INK),
                         ft.Text("CAMPUS MARKETPLACE", size=9, color=MUTED, weight=ft.FontWeight.W_600),
@@ -2154,7 +2901,7 @@ def main(page: ft.Page):
                 padding=13, bgcolor=SURFACE_RAISED, border_radius=13,
             ),
             ft.Container(
-                ft.Text("WORKSPACE", size=10, color="#94A3B8",
+                ft.Text("WORKSPACE", size=10, color=MUTED,
                         weight=ft.FontWeight.W_600),
                 padding=ft.Padding.only(left=20, top=13, bottom=4),
             ),
@@ -2163,8 +2910,8 @@ def main(page: ft.Page):
                     ft.Icon(
                         {"Dashboard": ft.Icons.DASHBOARD_OUTLINED, "My jobs": ft.Icons.WORK_OUTLINE,
                          "Post a job": ft.Icons.ADD_CIRCLE_OUTLINE, "Jobs": ft.Icons.SEARCH,
-                         "Recommended": ft.Icons.AUTO_AWESOME_OUTLINED,
                          "My proposals": ft.Icons.FORMAT_LIST_BULLETED,
+                         "Offers": ft.Icons.PAYMENTS_OUTLINED,
                          "Campus talent": ft.Icons.GROUP_OUTLINED, "Contracts": ft.Icons.DESCRIPTION_OUTLINED,
                          "Messages": ft.Icons.CHAT_BUBBLE_OUTLINE, "Profile": ft.Icons.PERSON_OUTLINE,
                          "People": ft.Icons.GROUP_OUTLINED, "Skill catalogue": ft.Icons.HUB_OUTLINED,
@@ -2173,18 +2920,10 @@ def main(page: ft.Page):
                         size=18, color=BLUE if state["section"] == item else MUTED,
                     ),
                     ft.Text(item, size=12, weight=ft.FontWeight.W_600 if state["section"] == item else ft.FontWeight.NORMAL,
-                            color=BLUE_LIGHT if state["section"] == item else "#C4CFDF"),
+                            color=BLUE_LIGHT if state["section"] == item else MUTED),
                 ], spacing=12),
                 on_click=lambda _, label=item: (
-                    open_form("Post a campus job",
-                              [("title", "Job title", ""), ("description", "Describe the work", ""),
-                               ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                               ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
-                               ("keywords", "Keywords (comma separated)", "")],
-                              "Publish job", lambda values: fetch("jobs", "POST", {
-                                  **values, "budget": float(values["budget"]), "requiredSkillIds": [],
-                                  "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
-                              })) if label == "Post a job" else navigate(label)
+                    open_job_form() if label == "Post a job" else navigate(label)
                 ),
                 padding=ft.Padding.symmetric(horizontal=14, vertical=11),
                 margin=ft.Margin.symmetric(horizontal=10, vertical=2),
@@ -2195,7 +2934,7 @@ def main(page: ft.Page):
             ft.Container(
                 content=ft.Row([
                     ft.Icon(ft.Icons.ACCOUNT_CIRCLE_OUTLINED, color=MUTED),
-                    ft.Text("Sign out", color="#C4CFDF", size=12, expand=True),
+                    ft.Text("Sign out", color=MUTED, size=12, expand=True),
                     ft.Icon(ft.Icons.LOGOUT, color=MUTED, size=17),
                 ], spacing=10),
                 on_click=logout,
@@ -2220,18 +2959,7 @@ def main(page: ft.Page):
                 ft.PopupMenuItem(
                     content=item,
                     on_click=lambda _, label=item: (
-                        open_form(
-                            "Post a campus job",
-                            [("title", "Job title", ""), ("description", "Describe the work", ""),
-                             ("category", "Category", "Programming Help"), ("budget", "Budget (PKR)", ""),
-                             ("deadline", "Deadline (YYYY-MM-DD)", "2027-01-30"),
-                             ("keywords", "Keywords (comma separated)", "")],
-                            "Publish job", lambda values: fetch("jobs", "POST", {
-                                **values, "budget": float(values["budget"]),
-                                "requiredSkillIds": [],
-                                "keywords": [keyword.strip() for keyword in values["keywords"].split(",") if keyword.strip()],
-                            }),
-                        ) if label == "Post a job" else navigate(label)
+                        open_job_form() if label == "Post a job" else navigate(label)
                     ),
                 ) for item in role_items
             ],
@@ -2292,8 +3020,13 @@ def main(page: ft.Page):
                         compact_menu if compact else ft.Container(),
                         search_box,
                         ft.Row([
+                            ft.IconButton(
+                                ft.Icons.LIGHT_MODE if state["theme"] == "DARK"
+                                else ft.Icons.DARK_MODE,
+                                tooltip="Switch theme", on_click=toggle_theme,
+                            ),
                             notification_button,
-                            pill(state["user"]["role"].title(), BLUE_LIGHT) if not compact else ft.Container(),
+                            pill(state["user"]["role"].title(), BLUE_LIGHT),
                             ft.Container(
                                 content=profile_avatar(state["profile"], 40),
                                 on_click=lambda _: navigate("Profile"),
@@ -2321,6 +3054,9 @@ def main(page: ft.Page):
         render()
 
     def start():
+        preferred_theme = page.session.store.get("job_connects_theme")
+        if preferred_theme in ("LIGHT", "DARK"):
+            apply_theme(preferred_theme)
         token = page.session.store.get("job_connects_token")
         if token:
             api.token = token

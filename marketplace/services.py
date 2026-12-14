@@ -22,6 +22,17 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def _job_listing_summary(job):
+    if not job:
+        return job
+    return {
+        **job,
+        "attachments": [{
+            key: item[key] for key in ("name", "size", "mimeType") if key in item
+        } for item in job.get("attachments", [])],
+    }
+
+
 def run_transaction(collection, operation):
     client = collection.database.client
     topology = client.admin.command("hello")
@@ -291,11 +302,152 @@ class JobService:
     def __init__(self, jobs, proposals, profiles, skills):
         self.jobs, self.proposals, self.profiles, self.skills = jobs, proposals, profiles, skills
 
+    @staticmethod
+    def _date_value(value, label, required=False):
+        if not value and not required:
+            return ""
+        try:
+            return date.fromisoformat(str(value)[:10]).isoformat()
+        except ValueError as exc:
+            raise ValidationError(f"Choose a valid {label}.", label) from exc
+
+    def _validated_fields(self, data, current=None, creating=False, allow_incomplete=False):
+        current = current or {}
+        values = {**current, **data}
+        fields = {}
+
+        for key in ("title", "description"):
+            if creating or key in data:
+                value = str(values.get(key, "")).strip()
+                if not value and not allow_incomplete:
+                    raise ValidationError(
+                        f"{key.title()} is required.", key
+                    )
+                fields[key] = value
+
+        if creating or "category" in data:
+            category = values.get("category", "Programming Help")
+            if category not in {
+                "Programming Help", "Poster Design", "Video Editing",
+                "Tutoring", "Event Assistance",
+            }:
+                raise ValidationError("Choose a valid job category.", "category")
+            fields["category"] = category
+
+        if creating or "budget" in data:
+            if allow_incomplete and not str(values.get("budget", "")).strip():
+                fields["budget"] = 0
+                budget = 0
+            else:
+                try:
+                    budget = float(values.get("budget", 0))
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(
+                        "Enter a valid positive rate or budget.", "budget"
+                    ) from exc
+            if not math.isfinite(budget) or (budget <= 0 and not allow_incomplete):
+                raise ValidationError("Rate or budget must be greater than zero.", "budget")
+            if not (allow_incomplete and budget == 0):
+                fields["budget"] = budget
+
+        payment_type = values.get("paymentType", "FIXED")
+        if creating or "paymentType" in data:
+            if payment_type not in ("FIXED", "HOURLY", "MONTHLY"):
+                raise ValidationError("Choose Fixed-price, Hourly, or Monthly.", "paymentType")
+            fields["paymentType"] = payment_type
+
+        experience = values.get("experienceLevel", "ENTRY")
+        if creating or "experienceLevel" in data:
+            if experience not in ("ENTRY", "INTERMEDIATE", "EXPERT"):
+                raise ValidationError("Choose a valid experience level.", "experienceLevel")
+            fields["experienceLevel"] = experience
+
+        complexity = values.get("complexity", "MEDIUM")
+        if creating or "complexity" in data:
+            if complexity not in ("LOW", "MEDIUM", "HIGH"):
+                raise ValidationError("Choose a valid project complexity.", "complexity")
+            fields["complexity"] = complexity
+
+        date_fields = (
+            ("startDate", False),
+            ("deadline", creating and not allow_incomplete),
+            ("applicationDeadline", False),
+        )
+        for key, required in date_fields:
+            if creating or key in data:
+                fields[key] = self._date_value(values.get(key, ""), key, required)
+
+        deadline = fields.get("deadline", current.get("deadline", ""))
+        start_date = fields.get("startDate", current.get("startDate", ""))
+        application_deadline = fields.get(
+            "applicationDeadline", current.get("applicationDeadline", "")
+        )
+        if (creating or "deadline" in data) and deadline and date.fromisoformat(deadline) <= date.today():
+            raise ValidationError("Choose a deadline in the future.", "deadline")
+        if start_date and deadline and date.fromisoformat(start_date) > date.fromisoformat(deadline):
+            raise ValidationError("Start date must be on or before the deadline.", "startDate")
+        if application_deadline:
+            application_date = date.fromisoformat(application_deadline)
+            if ((creating or "applicationDeadline" in data) and application_date <= date.today()):
+                raise ValidationError("Choose an application deadline in the future.",
+                                      "applicationDeadline")
+            if deadline and application_date > date.fromisoformat(deadline):
+                raise ValidationError("Application deadline must be on or before the job deadline.",
+                                      "applicationDeadline")
+
+        if creating or "requiredSkillIds" in data:
+            skill_ids = values.get("requiredSkillIds", [])
+            if not isinstance(skill_ids, list):
+                raise ValidationError("Choose valid required skills.", "requiredSkillIds")
+            known_skills = {skill["id"] for skill in self.skills.find()}
+            if not set(skill_ids).issubset(known_skills):
+                raise ValidationError("One or more required skills are unavailable.",
+                                      "requiredSkillIds")
+            fields["requiredSkillIds"] = list(dict.fromkeys(skill_ids))
+
+        if creating or "attachments" in data:
+            attachments = values.get("attachments", [])
+            if not isinstance(attachments, list) or len(attachments) > 5:
+                raise ValidationError("Attach no more than five reference files.", "attachments")
+            validated_attachments = [validate_attachment(item) for item in attachments]
+            if sum(item["size"] for item in validated_attachments) > 4.5 * 1024 * 1024:
+                raise ValidationError("Keep all reference files under 4.5 MB total.", "attachments")
+            fields["attachments"] = validated_attachments
+
+        if creating or "keywords" in data:
+            keywords = values.get("keywords", [])
+            if isinstance(keywords, str):
+                keywords = keywords.split(",")
+            if not isinstance(keywords, list):
+                raise ValidationError("Keywords must be a list.", "keywords")
+            fields["keywords"] = list(dict.fromkeys(
+                str(keyword).strip() for keyword in keywords if str(keyword).strip()
+            ))
+
+        if creating or "screeningQuestions" in data:
+            questions = values.get("screeningQuestions", [])
+            if not isinstance(questions, list):
+                raise ValidationError("Screening questions must be a list.", "screeningQuestions")
+            questions = [str(question).strip() for question in questions if str(question).strip()]
+            if len(questions) > 10 or any(len(question) > 500 for question in questions):
+                raise ValidationError("Add up to ten screening questions, each under 500 characters.",
+                                      "screeningQuestions")
+            fields["screeningQuestions"] = questions
+
+        for key in (
+            "qualifications", "responsibilities", "deliverables",
+            "expectedDuration", "scope",
+        ):
+            if creating or key in data:
+                fields[key] = str(values.get(key, "")).strip()
+
+        return fields
+
     def list(self, actor):
         jobs = self.jobs.find()
         if actor.get("role") == "FREELANCER":
             jobs = [job for job in jobs if job.get("status") == "OPEN"]
-        return jobs
+        return [_job_listing_summary(job) for job in jobs]
 
     def get(self, job_id):
         job = self.jobs.get(job_id)
@@ -305,7 +457,11 @@ class JobService:
 
     def mine(self, actor):
         return [{
-            **job, "proposalCount": self.proposals.count({"jobId": job["id"]})
+            **_job_listing_summary(job),
+            "proposalCount": self.proposals.count({"jobId": job["id"]}),
+            "pendingProposalCount": self.proposals.count({
+                "jobId": job["id"], "status": "PENDING"
+            }),
         } for job in self.jobs.find({"clientId": actor["id"]}, sort=[("createdAt", -1)])]
 
     def create(self, actor, data):
@@ -313,89 +469,53 @@ class JobService:
         if (actor["role"] == "COMPANY"
                 and actor.get("companyApprovalStatus") != "APPROVED"):
             raise AuthorizationError("Your company must be approved before posting jobs.")
-        title, description = str(data.get("title", "")).strip(), str(data.get("description", "")).strip()
-        if not title or not description:
-            raise ValidationError("Title and description are required.")
-        try:
-            budget = float(data.get("budget", 0))
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("Enter a valid positive budget.", "budget") from exc
-        if not math.isfinite(budget) or budget <= 0:
-            raise ValidationError("Budget must be greater than zero.", "budget")
-        deadline = str(data.get("deadline", ""))
-        try:
-            deadline_date = date.fromisoformat(deadline[:10])
-        except ValueError as exc:
-            raise ValidationError("Choose a valid deadline.", "deadline") from exc
-        if deadline_date <= date.today():
-            raise ValidationError("Choose a deadline in the future.", "deadline")
-        categories = {
-            "Programming Help", "Poster Design", "Video Editing",
-            "Tutoring", "Event Assistance",
-        }
-        category = data.get("category", "Programming Help")
-        if category not in categories:
-            raise ValidationError("Choose a valid job category.", "category")
-        known_skills = {skill["id"] for skill in self.skills.find()}
-        required_skills = data.get("requiredSkillIds", [])
-        if not set(required_skills).issubset(known_skills):
-            raise ValidationError("One or more required skills are unavailable.", "requiredSkillIds")
-        attachments = [validate_attachment(item) for item in data.get("attachments", [])]
-        keywords = [str(keyword).strip() for keyword in data.get("keywords", []) if str(keyword).strip()]
+        status = data.get("status", "OPEN")
+        if status not in ("DRAFT", "OPEN"):
+            raise ValidationError("A new job must be a draft or open.", "status")
+        fields = self._validated_fields(
+            data, creating=True, allow_incomplete=status == "DRAFT",
+        )
         return self.jobs.insert({
-            "clientId": actor["id"], "title": title, "description": description,
-            "category": category, "budget": budget,
-            "deadline": deadline, "requiredSkillIds": required_skills, "keywords": list(dict.fromkeys(keywords)),
-            "attachments": attachments, "status": "OPEN", "createdAt": now(),
+            "clientId": actor["id"], **fields, "status": status, "createdAt": now(),
+            "statusHistory": [{"status": status, "at": now()}],
         })
 
     def close(self, actor, job_id):
+        return self.set_status(actor, job_id, "CLOSED")
+
+    def set_status(self, actor, job_id, status):
+        require_role(actor, "CLIENT", "COMPANY")
         job = self.get(job_id)
         if job["clientId"] != actor["id"]:
-            raise AuthorizationError("You can only close your own jobs.")
-        if job["status"] != "OPEN":
-            raise BusinessRuleError("Only open jobs can be closed.")
-        return self.jobs.update({"id": job_id}, {"status": "CLOSED"})
+            raise AuthorizationError("You can only manage your own jobs.")
+        transitions = {
+            "DRAFT": {"OPEN", "CLOSED"},
+            "OPEN": {"PAUSED", "CLOSED"},
+            "PAUSED": {"OPEN", "CLOSED"},
+        }
+        if status not in transitions.get(job.get("status"), set()):
+            raise BusinessRuleError(
+                f"A {job.get('status', 'unknown').lower()} job cannot move to "
+                f"{str(status).lower()}."
+            )
+        if status == "OPEN":
+            self._validated_fields(job, creating=True)
+        history = list(job.get("statusHistory", []))
+        history.append({"status": status, "at": now()})
+        return self.jobs.update({"id": job_id}, {
+            "status": status, "statusHistory": history,
+        })
 
     def update(self, actor, job_id, data):
+        require_role(actor, "CLIENT", "COMPANY")
         job = self.get(job_id)
         if job["clientId"] != actor["id"]:
             raise AuthorizationError("You can only update your own jobs.")
-        if job["status"] != "OPEN":
-            raise BusinessRuleError("Only open jobs can be edited.")
-        changes = {key: data[key] for key in (
-            "title", "description", "category", "budget", "deadline",
-            "requiredSkillIds", "attachments", "keywords",
-        ) if key in data}
-        if "budget" in changes:
-            try:
-                changes["budget"] = float(changes["budget"])
-            except (TypeError, ValueError) as exc:
-                raise ValidationError("Enter a valid positive budget.", "budget") from exc
-            if not math.isfinite(changes["budget"]) or changes["budget"] <= 0:
-                raise ValidationError("Budget must be greater than zero.", "budget")
-        if "category" in changes and changes["category"] not in {
-            "Programming Help", "Poster Design", "Video Editing", "Tutoring",
-            "Event Assistance",
-        }:
-            raise ValidationError("Choose a valid job category.", "category")
-        if "requiredSkillIds" in changes:
-            known_skills = {skill["id"] for skill in self.skills.find()}
-            if not set(changes["requiredSkillIds"]).issubset(known_skills):
-                raise ValidationError(
-                    "One or more required skills are unavailable.", "requiredSkillIds"
-                )
-        if "deadline" in changes:
-            try:
-                deadline_date = date.fromisoformat(str(changes["deadline"])[:10])
-            except ValueError as exc:
-                raise ValidationError("Choose a valid deadline.", "deadline") from exc
-            if deadline_date <= date.today():
-                raise ValidationError("Choose a deadline in the future.", "deadline")
-        if "attachments" in changes:
-            changes["attachments"] = [
-                validate_attachment(item) for item in changes["attachments"]
-            ]
+        if job.get("status") not in ("DRAFT", "OPEN", "PAUSED"):
+            raise BusinessRuleError("Only draft, open, or paused jobs can be edited.")
+        changes = self._validated_fields(
+            data, current=job, allow_incomplete=job.get("status") == "DRAFT",
+        )
         self.jobs.update({"id": job_id}, changes)
         return {**job, **changes}
 
@@ -453,15 +573,8 @@ class ProposalService:
         self.jobs, self.proposals, self.profiles, self.users = jobs, proposals, profiles, users
         self.audit = audit
 
-    def submit(self, actor, data):
-        require_role(actor, "FREELANCER")
-        job = self.jobs.get(data.get("jobId", ""))
-        if not job or job.get("status") != "OPEN":
-            raise BusinessRuleError("This job is no longer accepting proposals.")
-        if job["clientId"] == actor["id"]:
-            raise AuthorizationError("You cannot bid on your own job.")
-        if self.proposals.first({"jobId": job["id"], "freelancerId": actor["id"]}):
-            raise BusinessRuleError("You have already submitted a proposal for this job.")
+    @staticmethod
+    def _submission_data(data, job):
         try:
             bid, days = float(data.get("bidAmount", 0)), int(data.get("deliveryDays", 0))
         except (TypeError, ValueError) as exc:
@@ -472,21 +585,85 @@ class ProposalService:
         resume = None
         if data.get("resume"):
             resume = validate_attachment({
-                "name": data.get("resumeName", "resume.pdf"),
+                "name": data["resume"].get("name", "resume.pdf"),
                 "mimeType": data["resume"].get("mimeType"),
                 "dataUrl": data["resume"].get("dataUrl"),
             })
+        screening_answers = data.get("screeningAnswers", [])
+        if not isinstance(screening_answers, list):
+            raise ValidationError("Screening answers must be a list.", "screeningAnswers")
+        questions = job.get("screeningQuestions", [])
+        answers_by_question = {
+            str(item.get("question", "")).strip(): str(item.get("answer", "")).strip()
+            for item in screening_answers if isinstance(item, dict)
+        }
+        normalized_answers = []
+        for question in questions:
+            answer = answers_by_question.get(question, "")
+            if not answer:
+                raise ValidationError(
+                    "Answer every screening question before applying.", "screeningAnswers"
+                )
+            normalized_answers.append({"question": question, "answer": answer})
+        return {
+            "coverLetter": str(data["coverLetter"]).strip(),
+            "bidAmount": bid,
+            "deliveryDays": days,
+            "resume": resume,
+            "proposedApproach": str(data.get("proposedApproach", "")).strip(),
+            "screeningAnswers": normalized_answers,
+        }
+
+    def submit(self, actor, data):
+        require_role(actor, "FREELANCER")
+        job = self.jobs.get(data.get("jobId", ""))
+        if not job or job.get("status") != "OPEN":
+            raise BusinessRuleError("This job is no longer accepting proposals.")
+        if job.get("applicationDeadline"):
+            if date.fromisoformat(job["applicationDeadline"][:10]) < date.today():
+                raise BusinessRuleError("The application deadline has passed.")
+        if job["clientId"] == actor["id"]:
+            raise AuthorizationError("You cannot bid on your own job.")
+        if self.proposals.first({"jobId": job["id"], "freelancerId": actor["id"]}):
+            raise BusinessRuleError("You have already submitted a proposal for this job.")
+        submission = self._submission_data(data, job)
         proposal = self.proposals.insert({
             "jobId": job["id"], "freelancerId": actor["id"],
-            "coverLetter": str(data["coverLetter"]).strip(), "bidAmount": bid,
-            "deliveryDays": days, "resume": resume,
+            **submission,
             "status": "PENDING", "createdAt": now(),
+            "statusHistory": [{"status": "PENDING", "at": now()}],
         })
-        audit_entry = self.audit.record(
+        self.audit.record(
             "PROPOSAL_RECEIVED", actor["id"], proposal["id"],
             f"New proposal received for {job['title']}.", job["clientId"],
         )
         return proposal
+
+    def resubmit(self, actor, proposal_id, data):
+        require_role(actor, "FREELANCER")
+        proposal = self.proposals.get(proposal_id)
+        if not proposal or proposal["freelancerId"] != actor["id"]:
+            raise NotFoundError("Proposal not found.")
+        if proposal["status"] != "WITHDRAWN":
+            raise BusinessRuleError("Only withdrawn proposals can be resubmitted.")
+        job = self.jobs.get(proposal["jobId"])
+        if not job or job.get("status") != "OPEN":
+            raise BusinessRuleError("This job is no longer accepting proposals.")
+        if (job.get("applicationDeadline")
+                and date.fromisoformat(job["applicationDeadline"][:10]) < date.today()):
+            raise BusinessRuleError("The application deadline has passed.")
+        submission = self._submission_data(data, job)
+        history = list(proposal.get("statusHistory", []))
+        history.append({"status": "PENDING", "at": now()})
+        updated = self.proposals.update(
+            {"id": proposal_id},
+            {**submission, "status": "PENDING", "statusHistory": history},
+        )
+        self.audit.record(
+            "PROPOSAL_RECEIVED", actor["id"], proposal["id"],
+            f"Proposal resubmitted for {job['title']}.", job["clientId"],
+        )
+        return updated
 
     def list_for_job(self, actor, job_id):
         job = self.jobs.get(job_id)
@@ -504,16 +681,51 @@ class ProposalService:
     def mine(self, actor):
         result = []
         for proposal in self.proposals.find({"freelancerId": actor["id"]}, sort=[("createdAt", -1)]):
-            result.append({**proposal, "job": self.jobs.get(proposal["jobId"])})
+            result.append({
+                **proposal, "job": _job_listing_summary(self.jobs.get(proposal["jobId"])),
+            })
         return result
 
     def withdraw(self, actor, proposal_id):
         proposal = self.proposals.get(proposal_id)
         if not proposal or proposal["freelancerId"] != actor["id"]:
             raise NotFoundError("Proposal not found.")
-        if proposal["status"] != "PENDING":
-            raise BusinessRuleError("Only pending proposals can be withdrawn.")
-        return self.proposals.update({"id": proposal_id}, {"status": "WITHDRAWN"})
+        if proposal["status"] not in ("PENDING", "SHORTLISTED", "INTERVIEW"):
+            raise BusinessRuleError("This proposal can no longer be withdrawn.")
+        history = list(proposal.get("statusHistory", []))
+        history.append({"status": "WITHDRAWN", "at": now()})
+        return self.proposals.update({"id": proposal_id}, {
+            "status": "WITHDRAWN", "statusHistory": history,
+        })
+
+    def review(self, actor, proposal_id, decision):
+        proposal = self.proposals.get(proposal_id)
+        job = self.jobs.get(proposal["jobId"]) if proposal else None
+        if not proposal or not job:
+            raise NotFoundError("Proposal not found.")
+        require_role(actor, "CLIENT", "COMPANY")
+        if job["clientId"] != actor["id"]:
+            raise AuthorizationError("You can only manage proposals on your own jobs.")
+        if proposal["status"] not in ("PENDING", "SHORTLISTED", "INTERVIEW"):
+            raise BusinessRuleError("This proposal is no longer in review.")
+        transitions = {
+            "shortlist": {"PENDING": "SHORTLISTED"},
+            "interview": {"PENDING": "INTERVIEW", "SHORTLISTED": "INTERVIEW"},
+        }
+        next_status = transitions.get(decision, {}).get(proposal["status"])
+        if not next_status:
+            raise BusinessRuleError("Choose a valid proposal review action.")
+        history = list(proposal.get("statusHistory", []))
+        history.append({"status": next_status, "at": now()})
+        updated = self.proposals.update({"id": proposal_id}, {
+            "status": next_status, "statusHistory": history,
+        })
+        self.audit.record(
+            f"PROPOSAL_{next_status}", actor["id"], proposal_id,
+            f"Your proposal for {job['title']} was moved to {next_status.lower()}.",
+            proposal["freelancerId"],
+        )
+        return updated
 
     def reject(self, actor, proposal_id):
         proposal = self.proposals.get(proposal_id)
@@ -523,9 +735,13 @@ class ProposalService:
         require_role(actor, "CLIENT", "COMPANY")
         if job["clientId"] != actor["id"]:
             raise AuthorizationError("You can only manage proposals on your own jobs.")
-        if proposal["status"] != "PENDING":
-            raise BusinessRuleError("Only pending proposals can be rejected.")
-        updated = self.proposals.update({"id": proposal_id}, {"status": "REJECTED"})
+        if proposal["status"] not in ("PENDING", "SHORTLISTED", "INTERVIEW"):
+            raise BusinessRuleError("This proposal can no longer be rejected.")
+        history = list(proposal.get("statusHistory", []))
+        history.append({"status": "REJECTED", "at": now()})
+        updated = self.proposals.update({"id": proposal_id}, {
+            "status": "REJECTED", "statusHistory": history,
+        })
         self.audit.record(
             "PROPOSAL_REJECTED", actor["id"], proposal_id,
             f"Your proposal for {job['title']} was declined.", proposal["freelancerId"],
@@ -534,86 +750,270 @@ class ProposalService:
 
 
 class ContractService:
-    def __init__(self, jobs, proposals, contracts, payments, profiles,
+    def __init__(self, jobs, proposals, offers, contracts, payments, profiles,
                  payment_service, audit):
         self.jobs, self.proposals = jobs, proposals
+        self.offers = offers
         self.contracts, self.payments, self.profiles = contracts, payments, profiles
         self.payment_service = payment_service
         self.audit = audit
 
-    def accept(self, actor, proposal_id):
+    def send_offer(self, actor, proposal_id, data):
         proposal = self.proposals.get(proposal_id)
         job = self.jobs.get(proposal["jobId"]) if proposal else None
         if not proposal or not job:
             raise NotFoundError("Proposal not found.")
         require_role(actor, "CLIENT", "COMPANY")
         if actor["id"] != job["clientId"]:
-            raise AuthorizationError("Only the job owner can accept proposals.")
-        if proposal["status"] != "PENDING":
-            raise BusinessRuleError("This proposal is no longer pending.")
-        def accept(session):
+            raise AuthorizationError("Only the job owner can send an offer.")
+        if proposal["status"] not in ("SHORTLISTED", "INTERVIEW"):
+            raise BusinessRuleError("Shortlist or interview the applicant before sending an offer.")
+        if job.get("status") not in ("OPEN", "PAUSED"):
+            raise BusinessRuleError("Offers can only be sent for open or paused jobs.")
+        if self.contracts.first({"jobId": job["id"]}):
+            raise BusinessRuleError("This job already has a contract.")
+        if self.offers.first({"jobId": job["id"], "status": "PENDING"}):
+            raise BusinessRuleError("Resolve the pending offer before sending another one.")
+        try:
+            amount = float(data.get("agreedAmount", proposal.get("bidAmount", 0)))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("Enter a valid offer amount.", "agreedAmount") from exc
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValidationError("Offer amount must be greater than zero.", "agreedAmount")
+        payment_type = data.get("paymentType", job.get("paymentType", "FIXED"))
+        if payment_type not in ("FIXED", "HOURLY", "MONTHLY"):
+            raise ValidationError("Choose Fixed-price, Hourly, or Monthly.", "paymentType")
+
+        start_date = str(data.get("startDate") or job.get("startDate") or date.today().isoformat())
+        end_date = str(data.get("endDate") or job.get("deadline") or "")
+        try:
+            start_date = date.fromisoformat(start_date[:10]).isoformat()
+            end_date = date.fromisoformat(end_date[:10]).isoformat()
+        except ValueError as exc:
+            raise ValidationError("Enter valid contract start and end dates.") from exc
+        if date.fromisoformat(end_date) < date.fromisoformat(start_date):
+            raise ValidationError("Contract end date must be on or after the start date.",
+                                  "endDate")
+
+        milestones = data.get("milestones", [])
+        if isinstance(milestones, str):
+            milestones = milestones.splitlines()
+        if not isinstance(milestones, list):
+            raise ValidationError("Milestones must be a list.", "milestones")
+        milestones = [str(item).strip() for item in milestones if str(item).strip()]
+        if len(milestones) > 20:
+            raise ValidationError("Add no more than twenty milestones.", "milestones")
+
+        offer = self.offers.insert({
+            "proposalId": proposal_id, "jobId": job["id"],
+            "proposalStatus": proposal["status"],
+            "clientId": actor["id"], "freelancerId": proposal["freelancerId"],
+            "agreedAmount": amount, "paymentType": payment_type,
+            "scope": str(data.get("scope") or job.get("scope")
+                         or job.get("responsibilities") or job["description"]).strip(),
+            "deliverables": str(data.get("deliverables") or job.get("deliverables")
+                                or "As described in the job posting.").strip(),
+            "milestones": milestones,
+            "startDate": start_date, "endDate": end_date,
+            "paymentSchedule": str(data.get("paymentSchedule")
+                                  or "Payment after approved milestones.").strip(),
+            "revisionTerms": str(data.get("revisionTerms")
+                                 or "Up to two revision requests.").strip(),
+            "status": "PENDING", "createdAt": now(),
+        })
+        history = list(proposal.get("statusHistory", []))
+        history.append({"status": "OFFERED", "at": now()})
+        self.proposals.update({"id": proposal_id}, {
+            "status": "OFFERED", "offerId": offer["id"], "statusHistory": history,
+        })
+        self.audit.record(
+            "OFFER_RECEIVED", actor["id"], offer["id"],
+            f"You received an offer for {job['title']}.", proposal["freelancerId"],
+        )
+        return offer
+
+    def list_offers(self, actor):
+        offers = self.offers.find({
+            "$or": [{"clientId": actor["id"]}, {"freelancerId": actor["id"]}]
+        }, sort=[("createdAt", -1)])
+        return [{
+            **offer,
+            "job": _job_listing_summary(self.jobs.get(offer["jobId"])),
+            "proposal": self.proposals.get(offer["proposalId"]),
+        } for offer in offers]
+
+    def respond_to_offer(self, actor, offer_id, decision):
+        offer = self.offers.get(offer_id)
+        if not offer:
+            raise NotFoundError("Offer not found.")
+        if actor["id"] != offer["freelancerId"]:
+            raise AuthorizationError("Only the invited student can respond to this offer.")
+        require_role(actor, "FREELANCER")
+        if offer["status"] != "PENDING":
+            raise BusinessRuleError("This offer has already been resolved.")
+        if decision == "DECLINE":
+            updated = self.offers.update({"id": offer_id}, {
+                "status": "DECLINED", "declinedAt": now(),
+            })
+            proposal = self.proposals.get(offer["proposalId"])
+            if proposal:
+                history = list(proposal.get("statusHistory", []))
+                previous_status = offer.get("proposalStatus", "SHORTLISTED")
+                history.append({"status": previous_status, "at": now()})
+                self.proposals.update({"id": proposal["id"]}, {
+                    "status": previous_status, "statusHistory": history,
+                })
+            self.audit.record(
+                "OFFER_DECLINED", actor["id"], offer_id,
+                "A student declined your offer.", offer["clientId"],
+            )
+            return updated
+        if decision != "ACCEPT":
+            raise ValidationError("Choose Accept or Decline.", "decision")
+
+        proposal = self.proposals.get(offer["proposalId"])
+        job = self.jobs.get(offer["jobId"])
+        if not proposal or not job:
+            raise NotFoundError("The job or proposal for this offer no longer exists.")
+        if job.get("status") not in ("OPEN", "PAUSED"):
+            raise BusinessRuleError("This job is no longer available for an offer.")
+
+        def accept_offer(session):
             contract = None
-            payment = None
             claimed = None
-            audit_entry = None
-            rejected_ids = []
+            updated_proposals = []
+            job_status = job["status"]
+            job_history = list(job.get("statusHistory", []))
             try:
                 claimed = self.jobs.atomic_update(
-                    {"id": job["id"], "status": "OPEN"}, {"status": "IN_PROGRESS"},
+                    {"id": job["id"], "status": job_status},
+                    {"status": "CLOSED", "closedAt": now(),
+                     "statusHistory": job_history + [{"status": "CLOSED", "at": now()}]},
                     session=session,
                 )
                 if not claimed:
-                    raise BusinessRuleError(
-                        "Another proposal has already been accepted for this job."
-                    )
+                    raise BusinessRuleError("This job has already been filled or closed.")
                 contract = self.contracts.insert({
-                    "proposalId": proposal_id, "jobId": job["id"], "clientId": actor["id"],
-                    "freelancerId": proposal["freelancerId"],
-                    "agreedAmount": proposal["bidAmount"], "status": "ACTIVE",
-                    "startedAt": now(),
+                    "offerId": offer_id, "proposalId": proposal["id"],
+                    "jobId": job["id"], "clientId": offer["clientId"],
+                    "freelancerId": offer["freelancerId"],
+                    "agreedAmount": offer["agreedAmount"],
+                    "paymentType": offer["paymentType"],
+                    "scope": offer["scope"], "deliverables": offer["deliverables"],
+                    "milestones": offer["milestones"],
+                    "startDate": offer["startDate"], "endDate": offer["endDate"],
+                    "paymentSchedule": offer["paymentSchedule"],
+                    "revisionTerms": offer["revisionTerms"],
+                    "status": "PENDING", "createdAt": now(),
+                    "clientAcceptedAt": offer["createdAt"],
+                    "freelancerAcceptedAt": now(),
                     "workflow": [
-                        {"key": "proposal", "label": "Proposal accepted", "status": "COMPLETE", "at": now()},
-                        {"key": "work", "label": "Work in progress", "status": "ACTIVE", "at": now()},
+                        {"key": "proposal", "label": "Proposal selected", "status": "COMPLETE", "at": now()},
+                        {"key": "offer", "label": "Offer accepted", "status": "COMPLETE", "at": now()},
+                        {"key": "agreement", "label": "Client confirmation", "status": "ACTIVE", "at": None},
+                        {"key": "work", "label": "Work in progress", "status": "PENDING", "at": None},
                         {"key": "review", "label": "Client review", "status": "PENDING", "at": None},
-                        {"key": "payment", "label": "Payment released", "status": "PENDING", "at": None},
+                        {"key": "payment", "label": "Payment schedule", "status": "PENDING", "at": None},
                     ],
                 }, session=session)
-                payment = self.payments.insert({
-                    "contractId": contract["id"], "amount": proposal["bidAmount"],
-                    "status": "HELD", "createdAt": now(), "updatedAt": now(),
+                self.offers.update({"id": offer_id}, {
+                    "status": "ACCEPTED", "acceptedAt": now(),
+                    "contractId": contract["id"],
                 }, session=session)
-                self.proposals.update(
-                    {"id": proposal_id}, {"status": "ACCEPTED"}, session=session
-                )
+                proposal_history = list(proposal.get("statusHistory", []))
+                proposal_history.append({"status": "ACCEPTED", "at": now()})
+                self.proposals.update({"id": proposal["id"]}, {
+                    "status": "ACCEPTED", "statusHistory": proposal_history,
+                }, session=session)
                 self.audit.record(
-                    "PROPOSAL_ACCEPTED", actor["id"], proposal_id,
-                    f"Your proposal for {job['title']} was accepted.",
-                    proposal["freelancerId"], session=session,
+                    "OFFER_ACCEPTED", actor["id"], offer_id,
+                    f"Your offer for {job['title']} was accepted.",
+                    offer["clientId"], session=session,
                 )
-                for other in self.proposals.find(
-                    {"jobId": job["id"], "status": "PENDING"}, session=session
-                ):
-                    if other["id"] != proposal_id:
-                        rejected_ids.append(other["id"])
+                for other in self.proposals.find({"jobId": job["id"]}, session=session):
+                    if (other["id"] != proposal["id"]
+                            and other.get("status") in ("PENDING", "SHORTLISTED", "INTERVIEW")):
+                        updated_proposals.append(other)
+                        history = list(other.get("statusHistory", []))
+                        history.append({"status": "REJECTED", "at": now()})
                         self.proposals.update(
-                            {"id": other["id"]}, {"status": "REJECTED"}, session=session
+                            {"id": other["id"]},
+                            {"status": "REJECTED", "statusHistory": history},
+                            session=session,
+                        )
+                        self.audit.record(
+                            "PROPOSAL_REJECTED", actor["id"], other["id"],
+                            f"The position for {job['title']} has been filled.",
+                            other["freelancerId"], session=session,
                         )
                 return contract
             except Exception:
                 if session is None and claimed:
-                    if payment:
-                        self.payments.delete({"id": payment["id"]})
                     if contract:
                         self.contracts.delete({"id": contract["id"]})
-                    if audit_entry:
-                        self.audit.repository.delete({"id": audit_entry["id"]})
-                    self.proposals.update({"id": proposal_id}, {"status": "PENDING"})
-                    for other_id in rejected_ids:
-                        self.proposals.update({"id": other_id}, {"status": "PENDING"})
-                    self.jobs.update({"id": job["id"]}, {"status": "OPEN"})
+                    self.offers.update({"id": offer_id}, {"status": "PENDING"})
+                    self.proposals.update({"id": proposal["id"]}, {
+                        "status": proposal["status"],
+                        "statusHistory": proposal.get("statusHistory", []),
+                    })
+                    for other in updated_proposals:
+                        self.proposals.update({"id": other["id"]}, {
+                            "status": other["status"],
+                            "statusHistory": other.get("statusHistory", []),
+                        })
+                    self.jobs.update({"id": job["id"]}, {
+                        "status": job_status, "statusHistory": job_history,
+                    })
                 raise
 
-        return run_transaction(self.jobs.collection, accept)
+        return run_transaction(self.jobs.collection, accept_offer)
+
+    def activate(self, actor, contract_id):
+        contract = self._authorized(actor, contract_id)
+        require_role(actor, "CLIENT", "COMPANY")
+        if actor["id"] != contract["clientId"]:
+            raise AuthorizationError("Only the client can countersign this agreement.")
+        if contract.get("status") != "PENDING":
+            raise BusinessRuleError("Only pending agreements can be activated.")
+        if not contract.get("clientAcceptedAt") or not contract.get("freelancerAcceptedAt"):
+            raise BusinessRuleError("Both parties must accept the terms before activation.")
+
+        def activate_contract(session):
+            payment = None
+            try:
+                payment = self.payments.insert({
+                    "contractId": contract_id,
+                    "amount": contract["agreedAmount"],
+                    "paymentType": contract.get("paymentType", "FIXED"),
+                    "status": "HELD", "createdAt": now(), "updatedAt": now(),
+                }, session=session)
+                started_at = now()
+                updated = self.contracts.update({"id": contract_id}, {
+                    "status": "ACTIVE", "startedAt": started_at,
+                    "workflow": [
+                        {"key": "proposal", "label": "Proposal selected", "status": "COMPLETE",
+                         "at": contract.get("createdAt")},
+                        {"key": "offer", "label": "Offer accepted", "status": "COMPLETE",
+                         "at": contract.get("freelancerAcceptedAt")},
+                        {"key": "agreement", "label": "Agreement confirmed", "status": "COMPLETE",
+                         "at": started_at},
+                        {"key": "work", "label": "Work in progress", "status": "ACTIVE",
+                         "at": started_at},
+                        {"key": "review", "label": "Client review", "status": "PENDING", "at": None},
+                        {"key": "payment", "label": "Payment schedule", "status": "PENDING", "at": None},
+                    ],
+                }, session=session)
+                return updated
+            except Exception:
+                if session is None:
+                    if payment:
+                        self.payments.delete({"id": payment["id"]})
+                    self.contracts.update({"id": contract_id}, {
+                        "status": "PENDING", "startedAt": None,
+                    })
+                raise
+
+        return run_transaction(self.contracts.collection, activate_contract)
 
     def _authorized(self, actor, contract_id):
         contract = self.contracts.get(contract_id)
@@ -628,7 +1028,7 @@ class ContractService:
             "$or": [{"clientId": actor["id"]}, {"freelancerId": actor["id"]}]
         }, sort=[("startedAt", -1)])
         return [{
-            "contract": item, "job": self.jobs.get(item["jobId"]),
+            "contract": item, "job": _job_listing_summary(self.jobs.get(item["jobId"])),
             "payment": self.payments.first({"contractId": item["id"]}),
         } for item in contracts]
 
@@ -684,9 +1084,6 @@ class ContractService:
                 self.payment_service.transition(
                     payment, "RELEASED", actor["id"], contract["freelancerId"],
                     session=session,
-                )
-                self.jobs.update(
-                    {"id": contract["jobId"]}, {"status": "COMPLETED"}, session=session
                 )
                 profile = self.profiles.first(
                     {"userId": contract["freelancerId"]}, session=session
@@ -955,7 +1352,7 @@ class AdminService:
                             for role in ("CLIENT", "FREELANCER", "COMPANY", "ADMIN")],
             "totalJobs": len(jobs),
             "jobsByStatus": [{"status": status, "count": sum(j["status"] == status for j in jobs)}
-                             for status in ("OPEN", "IN_PROGRESS", "COMPLETED", "CLOSED")],
+                             for status in ("DRAFT", "OPEN", "PAUSED", "CLOSED")],
             "totalContracts": self.contracts.count(),
         }
 
@@ -1012,6 +1409,7 @@ class ServiceContainer:
         self.skills = skills = Repository(db["skills"])
         self.jobs = jobs = Repository(db["jobs"])
         self.proposals = proposals = Repository(db["proposals"])
+        self.offers = offers = Repository(db["offers"])
         self.contracts = contracts = Repository(db["contracts"])
         self.payments = payments = Repository(db["payments"])
         self.messages = messages = Repository(db["messages"])
@@ -1027,7 +1425,7 @@ class ServiceContainer:
         self.proposal = ProposalService(jobs, proposals, profiles, users, self.audit)
         self.payment = PaymentService(payments, self.audit)
         self.contract = ContractService(
-            jobs, proposals, contracts, payments, profiles, self.payment, self.audit
+            jobs, proposals, offers, contracts, payments, profiles, self.payment, self.audit
         )
         self.message = MessageService(jobs, proposals, contracts, messages, self.audit)
         self.review = ReviewService(contracts, reviews, profiles, self.audit)
